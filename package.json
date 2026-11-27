@@ -1,0 +1,32 @@
+{
+  "name": "unrig",
+  "version": "0.1.0",
+  "description": "Zero-dependency local causal trajectory auditor and stop-gate that catches reward hacking, test tampering, stale verification, and scope laundering in coding agents.",
+  "type": "module",
+  "bin": {
+    "unrig": "./bin/unrig.mjs"
+  },
+  "exports": {
+    ".": "./src/gate/engine.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "demo": "node bin/unrig.mjs demo",
+    "bench": "node bin/unrig.mjs bench"
+  },
+  "keywords": [
+    "ai-agents",
+    "reward-hacking",
+    "coding-agents",
+    "claude-code",
+    "cursor",
+    "codex",
+    "verification",
+    "trajectory-audit"
+  ],
+  "license": "MIT",
+  "dependencies": {}
+}

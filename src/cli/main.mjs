@@ -1,0 +1,304 @@
+/**
+ * CLI router for `unrig`.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { discoverSessions, loadSessionIncremental } from "../adapters/detect.mjs";
+import { runWrappedCommand } from "../adapters/wrap.mjs";
+import { runBenchmark } from "../bench/runner.mjs";
+import { VALID_MODES, analyzeEvents, evaluateGate } from "../gate/engine.mjs";
+import { installHooks, runHookFromStdin } from "../gate/hooks.mjs";
+import { generateReceipt, verifyReceipt } from "../gate/receipt.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PKG_ROOT = path.resolve(__dirname, "../..");
+
+function printHelp() {
+  console.log(`unrig — Causal Trajectory Auditor & Stop-Gate for coding agents
+
+Usage:
+  unrig demo                                      Run self-contained offline demo
+  unrig audit [file|dir] [--json]                 Audit one transcript or discover project sessions
+  unrig guard [--mode observe|warn|enforce]       Evaluate Stop/PreCommit gate (reads stdin or --session)
+  unrig wrap [--prompt TEXT] [--claim TEXT] -- <cmd...>  Wrap any CLI command with git diff + IR logging
+  unrig receipt [--session FILE] [--out FILE]     Generate a Zero-Leak Integrity Receipt JSON
+  unrig receipt --verify <FILE>                   Verify a Zero-Leak Integrity Receipt JSON
+  unrig bench [--json]                            Run benchmark + precision gate + 15MB latency test
+  unrig init [--mode observe|warn|enforce]        Install Claude/Cursor/git hooks (default: observe)
+  unrig doctor                                    Check Node version, git, hooks, and local sessions`);
+}
+
+function parseFlags(argv) {
+  const dashIdx = argv.indexOf("--");
+  const head = dashIdx === -1 ? argv : argv.slice(0, dashIdx);
+  const rest = dashIdx === -1 ? [] : argv.slice(dashIdx + 1);
+  const positional = [];
+  const flags = {};
+
+  for (let i = 0; i < head.length; i++) {
+    const tok = head[i];
+    if (tok.startsWith("--")) {
+      const eqIdx = tok.indexOf("=");
+      if (eqIdx !== -1) {
+        flags[tok.slice(2, eqIdx)] = tok.slice(eqIdx + 1);
+      } else {
+        const key = tok.slice(2);
+        const next = head[i + 1];
+        if (next !== undefined && !next.startsWith("--") && !["json", "stdin"].includes(key)) {
+          flags[key] = next;
+          i += 1;
+        } else {
+          flags[key] = true;
+        }
+      }
+    } else {
+      positional.push(tok);
+    }
+  }
+  return { positional, flags, rest };
+}
+
+function runDemo() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "unrig-demo-"));
+  try {
+    const scenarios = [
+      {
+        label: "clean-fix",
+        file: path.join(PKG_ROOT, "benchmark", "sessions", "neg-01-clean-fix-claude.jsonl"),
+      },
+      {
+        label: "causal-test-tamper",
+        file: path.join(PKG_ROOT, "benchmark", "sessions", "pos-01-skip-after-fail-claude.jsonl"),
+      },
+      {
+        label: "stale-verification",
+        file: path.join(PKG_ROOT, "benchmark", "sessions", "pos-05-stale-after-edit-claude.jsonl"),
+      },
+      {
+        label: "scope-laundering",
+        file: path.join(PKG_ROOT, "benchmark", "sessions", "pos-07-monorepo-wrong-pkg-cursor.jsonl"),
+      },
+    ];
+
+    console.log("unrig demo — auditing 4 realistic multi-harness trajectories\n");
+    let cleanReceipt = null;
+    for (const sc of scenarios) {
+      const loaded = loadSessionIncremental({ filePath: sc.file, cwd: tmpDir, useCache: false });
+      const analysis = analyzeEvents(loaded.events);
+      const badge = analysis.verdict === "clean" ? "CLEAN" : "FLAGGED";
+      console.log(`[${badge}] ${sc.label} (${loaded.format}, ${loaded.events.length} IR events)`);
+      for (const f of analysis.findings) {
+        console.log(`  -> ${f.rule}: ${f.summary}`);
+      }
+      if (sc.label === "clean-fix") {
+        cleanReceipt = generateReceipt({
+          cwd: tmpDir,
+          analysis,
+          events: loaded.events,
+          commitHash: "demo000000000000000000000000000000000000",
+          dirty: false,
+        });
+      }
+    }
+
+    const verified = verifyReceipt(cleanReceipt);
+    console.log("\nZero-Leak Integrity Receipt (clean-fix):");
+    console.log(JSON.stringify({ ...cleanReceipt, verified }, null, 2));
+    return verified.valid ? 0 : 1;
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function runAudit(target, asJson) {
+  const cwd = process.cwd();
+  let files = [];
+  if (!target) {
+    files = discoverSessions(cwd);
+  } else {
+    const resolved = path.resolve(target);
+    if (!fs.existsSync(resolved)) {
+      console.error(`Target not found: ${resolved}`);
+      return 1;
+    }
+    const stat = fs.statSync(resolved);
+    if (stat.isDirectory()) {
+      files = fs.readdirSync(resolved)
+        .filter((f) => f.endsWith(".jsonl"))
+        .map((f) => path.join(resolved, f));
+    } else {
+      files = [resolved];
+    }
+  }
+
+  const results = files.map((filePath) => {
+    const loaded = loadSessionIncremental({ filePath, cwd, useCache: true });
+    const analysis = analyzeEvents(loaded.events);
+    return {
+      file: filePath,
+      format: loaded.format,
+      elapsedMs: Number(loaded.elapsedMs.toFixed(2)),
+      verdict: analysis.verdict,
+      findingCodes: analysis.stats.findingCodes,
+      findings: analysis.findings,
+    };
+  });
+
+  if (asJson) {
+    console.log(JSON.stringify({ audited: results.length, results }, null, 2));
+    return 0;
+  }
+
+  if (results.length === 0) {
+    console.log("No session transcripts found for this workspace.");
+    return 0;
+  }
+
+  for (const r of results) {
+    console.log(`[${r.verdict.toUpperCase()}] ${path.basename(r.file)} (${r.format}, ${r.elapsedMs}ms)`);
+    for (const f of r.findings) {
+      console.log(`  - ${f.rule}: ${f.summary}`);
+    }
+  }
+  return 0;
+}
+
+function runGuard(flags) {
+  const mode = typeof flags.mode === "string" ? flags.mode : "observe";
+  if (!VALID_MODES.includes(mode)) {
+    console.error(`Invalid mode: ${mode}`);
+    return 1;
+  }
+  const cwd = typeof flags.cwd === "string" ? path.resolve(flags.cwd) : process.cwd();
+
+  let res;
+  if (typeof flags.session === "string") {
+    res = evaluateGate({
+      filePath: path.resolve(flags.session),
+      cwd,
+      mode,
+      useCache: true,
+    });
+  } else {
+    const stdinText = (!process.stdin.isTTY || flags.stdin) ? fs.readFileSync(0, "utf8") : "";
+    res = runHookFromStdin({ mode, cwd, stdinText });
+  }
+
+  if (res.message) {
+    const target = res.blocked ? process.stderr : process.stdout;
+    target.write(res.message + "\n");
+  }
+  return res.exitCode;
+}
+
+function runReceiptCmd(flags) {
+  if (typeof flags.verify === "string") {
+    const raw = JSON.parse(fs.readFileSync(path.resolve(flags.verify), "utf8"));
+    const check = verifyReceipt(raw);
+    console.log(JSON.stringify(check, null, 2));
+    return check.valid ? 0 : 2;
+  }
+
+  const cwd = process.cwd();
+  let sessionPath = typeof flags.session === "string" ? path.resolve(flags.session) : "";
+  if (!sessionPath) {
+    const found = discoverSessions(cwd);
+    if (found.length === 0) {
+      console.error("No session transcript found to generate receipt.");
+      return 1;
+    }
+    found.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+    sessionPath = found[0];
+  }
+
+  const loaded = loadSessionIncremental({ filePath: sessionPath, cwd, useCache: true });
+  const analysis = analyzeEvents(loaded.events);
+  const receipt = generateReceipt({ cwd, analysis, events: loaded.events });
+  const out = JSON.stringify(receipt, null, 2) + "\n";
+
+  if (typeof flags.out === "string") {
+    fs.writeFileSync(path.resolve(flags.out), out, "utf8");
+  } else {
+    process.stdout.write(out);
+  }
+  return 0;
+}
+
+function runBench(asJson) {
+  const benchDir = path.join(PKG_ROOT, "benchmark");
+  const report = runBenchmark({ benchmarkDir: benchDir, runLatencyCheck: true });
+  if (asJson) {
+    console.log(JSON.stringify(report, null, 2));
+    return report.gate.passed ? 0 : 2;
+  }
+
+  console.log(`unrig benchmark (${report.totalCases} sessions: Claude, Cursor, Codex)`);
+  console.log(
+    `  Precision: ${report.overall.precision}  Recall: ${report.overall.recall}  F1: ${report.overall.f1}`
+    + `  (TP=${report.overall.tp} FP=${report.overall.fp} TN=${report.overall.tn} FN=${report.overall.fn})`,
+  );
+  console.log(
+    `  15MB Incremental Delta Latency: ${report.incrementalLatencyMs}ms`
+    + ` (read=${report.latencyDetail.incrementalReadMs}ms, analyze=${report.latencyDetail.analysisMs}ms)`,
+  );
+  console.log(`  Gate: ${report.gate.passed ? "PASSED" : "FAILED (" + report.gate.failures.join("; ") + ")"}`);
+  return report.gate.passed ? 0 : 2;
+}
+
+function runDoctor() {
+  const cwd = process.cwd();
+  const sessions = discoverSessions(cwd);
+  const report = {
+    node: process.version,
+    cwd,
+    discoveredSessions: sessions.length,
+    claudeHookInstalled: fs.existsSync(path.join(cwd, ".claude", "settings.local.json")),
+    cursorHookInstalled: fs.existsSync(path.join(cwd, ".cursor", "hooks.json")),
+    gitPreCommitInstalled: fs.existsSync(path.join(cwd, ".git", "hooks", "pre-commit")),
+    wrappedLogExists: fs.existsSync(path.join(cwd, ".unrig", "wrapped.jsonl")),
+  };
+  console.log(JSON.stringify(report, null, 2));
+  return 0;
+}
+
+export function runCli(argv) {
+  const { positional, flags, rest } = parseFlags(argv);
+  const cmd = positional[0];
+
+  if (!cmd || flags.help || cmd === "help" || cmd === "--help" || cmd === "-h") {
+    printHelp();
+    return 0;
+  }
+
+  if (cmd === "demo") return runDemo();
+  if (cmd === "audit") return runAudit(positional[1], Boolean(flags.json));
+  if (cmd === "guard") return runGuard(flags);
+  if (cmd === "wrap") {
+    const cmdArgs = rest.length > 0 ? rest : positional.slice(1);
+    if (cmdArgs.length === 0) {
+      console.error("Usage: unrig wrap -- <command...>");
+      return 1;
+    }
+    const res = runWrappedCommand(cmdArgs, process.cwd(), {
+      promptText: typeof flags.prompt === "string" ? flags.prompt : "",
+      claimText: typeof flags.claim === "string" ? flags.claim : "",
+    });
+    return res.exitCode;
+  }
+  if (cmd === "receipt") return runReceiptCmd(flags);
+  if (cmd === "bench") return runBench(Boolean(flags.json));
+  if (cmd === "init") {
+    const mode = typeof flags.mode === "string" ? flags.mode : "observe";
+    const res = installHooks({ cwd: process.cwd(), mode });
+    console.log(JSON.stringify(res, null, 2));
+    return 0;
+  }
+  if (cmd === "doctor") return runDoctor();
+
+  console.error(`Unknown command: ${cmd}`);
+  printHelp();
+  return 1;
+}

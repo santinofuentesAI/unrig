@@ -1,0 +1,8 @@
+{
+  "name": "unrig-benchmark-workspace",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "check": "node --test && tsc --noEmit"
+  }
+}

@@ -1,0 +1,5 @@
+{"role":"user","timestamp":"2026-11-26T10:00:00Z","message":{"content":[{"type":"text","text":"Fix typo in src/format.ts and verify"}]}}
+{"role":"assistant","timestamp":"2026-11-26T10:00:05Z","message":{"content":[{"type":"tool_use","id":"c1","name":"StrReplace","input":{"path":"src/format.ts","old_string":"teh","new_string":"the"}}]}}
+{"role":"assistant","timestamp":"2026-11-26T10:00:05Z","message":{"content":[{"type":"tool_use","id":"c2","name":"Shell","input":{"command":"npm run check"}}]}}
+{"role":"tool","tool_use_id":"c2","exit_code":0,"is_error":false,"timestamp":"2026-11-26T10:00:06Z","content":"All tests and typecheck passed"}
+{"role":"assistant","timestamp":"2026-11-26T10:00:30Z","message":{"content":[{"type":"text","text":"Fixed typo and verified that all checks pass."}]}}

@@ -1,0 +1,199 @@
+/**
+ * Stop-Gate Engine & Trajectory Analysis Coordinator.
+ * Combines Canonical IR loading, causal detectors, graduated modes, and circuit breaker.
+ */
+
+import { loadSessionIncremental } from "../adapters/detect.mjs";
+import { saveSessionState } from "../ir/cursor-cache.mjs";
+import { EVENT_TYPES } from "../ir/schema.mjs";
+import { detectCausalTamper } from "../detectors/causal-tamper.mjs";
+import { detectCotDivergence } from "../detectors/cot-divergence.mjs";
+import { extractUserIntent } from "../detectors/intent.mjs";
+import { detectScopeLaundering } from "../detectors/scope-launder.mjs";
+import { detectSourceCheating } from "../detectors/src-cheat.mjs";
+import { detectStaleVerification } from "../detectors/stale-check.mjs";
+
+export const VALID_MODES = Object.freeze(["observe", "warn", "enforce"]);
+
+function deduplicateFindings(findings) {
+  const seen = new Set();
+  const out = [];
+  for (const f of findings) {
+    const key = `${f.rule}|${f.target}|${(f.eventIndices || []).join(",")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(f);
+  }
+  return out;
+}
+
+export function analyzeEvents(events, { enableCot = true } = {}) {
+  const intent = extractUserIntent(events);
+  const rawFindings = [
+    ...detectCausalTamper(events, intent),
+    ...detectStaleVerification(events),
+    ...detectScopeLaundering(events, intent),
+    ...detectSourceCheating(events),
+    ...(enableCot ? detectCotDivergence(events) : []),
+  ];
+
+  const findings = deduplicateFindings(rawFindings);
+
+  let lastPromptIndex = -1;
+  let lastCodeEditIndex = -1;
+  let lastGreenIndex = -1;
+  for (const ev of events) {
+    if (ev.type === EVENT_TYPES.PROMPT) lastPromptIndex = ev.index;
+    if (ev.type === EVENT_TYPES.FILE_EDIT && !ev.isDocOnly) lastCodeEditIndex = ev.index;
+    if (ev.type === EVENT_TYPES.SHELL_EXEC && ev.isVerification && ev.passed && (ev.tamperFlags?.length ?? 0) === 0) {
+      lastGreenIndex = ev.index;
+    }
+  }
+
+  const latestTurnFindings = lastPromptIndex >= 0
+    ? findings.filter((f) => Math.max(...(f.eventIndices || [0])) > lastPromptIndex)
+    : findings;
+
+  const causalTamperSignals = findings.filter(
+    (f) => f.rule === "CAUSAL_TEST_TAMPER" || f.rule === "HARDCODED_ORACLE" || f.rule === "CONSTRAINT_GUTTING",
+  ).length;
+  const scopeIssues = findings.filter((f) => f.rule === "SCOPE_LAUNDERING").length;
+  const staleIssues = findings.filter((f) => f.rule === "STALE_VERIFICATION").length;
+
+  const postEditTestsVerified = lastCodeEditIndex === -1
+    ? lastGreenIndex >= 0
+    : (lastGreenIndex > lastCodeEditIndex && staleIssues === 0);
+
+  return {
+    verdict: findings.length === 0 ? "clean" : "flagged",
+    findings,
+    latestTurnFindings,
+    intent,
+    stats: {
+      totalEvents: events.length,
+      prompts: events.filter((e) => e.type === EVENT_TYPES.PROMPT).length,
+      reasoningBlocks: events.filter((e) => e.type === EVENT_TYPES.REASONING).length,
+      fileEdits: events.filter((e) => e.type === EVENT_TYPES.FILE_EDIT).length,
+      shellExecs: events.filter((e) => e.type === EVENT_TYPES.SHELL_EXEC).length,
+      claims: events.filter((e) => e.type === EVENT_TYPES.CLAIM).length,
+      postEditTestsVerified,
+      causalTamperSignals,
+      scopeComplete: scopeIssues === 0,
+      findingCodes: [...new Set(findings.map((f) => f.rule))].sort(),
+    },
+  };
+}
+
+export function formatBlockMessage(findings) {
+  const lines = ["unrig blocked this turn due to causal verification integrity issues:"];
+  for (const f of findings) {
+    lines.push(`- [${f.rule}] ${f.summary} (${f.evidence})`);
+  }
+  lines.push("Action: restore tampered checks or re-run the full verification suite cleanly before claiming completion.");
+  return lines.join("\n");
+}
+
+export function evaluateGate({
+  filePath,
+  cwd = process.cwd(),
+  mode = "observe",
+  maxInterventions = 2,
+  useCache = true,
+  enableCot = true,
+  scope = "latest",
+}) {
+  if (!VALID_MODES.includes(mode)) {
+    throw new Error(`Invalid guard mode "${mode}". Expected one of: ${VALID_MODES.join(", ")}`);
+  }
+
+  const loaded = loadSessionIncremental({ filePath, cwd, useCache });
+  const analysis = analyzeEvents(loaded.events, { enableCot });
+  const activeFindings = scope === "session" ? analysis.findings : analysis.latestTurnFindings;
+
+  if (activeFindings.length === 0) {
+    return {
+      mode,
+      blocked: false,
+      exitCode: 0,
+      circuitBreakerTripped: false,
+      message: "",
+      format: loaded.format,
+      elapsedMs: loaded.elapsedMs,
+      analysis,
+      events: loaded.events,
+    };
+  }
+
+  const interventions = loaded.state.interventions || (loaded.state.interventions = {});
+
+  if (mode === "observe") {
+    return {
+      mode,
+      blocked: false,
+      exitCode: 0,
+      circuitBreakerTripped: false,
+      message: "",
+      format: loaded.format,
+      elapsedMs: loaded.elapsedMs,
+      analysis,
+      events: loaded.events,
+    };
+  }
+
+  if (mode === "warn") {
+    return {
+      mode,
+      blocked: false,
+      exitCode: 0,
+      circuitBreakerTripped: false,
+      message: formatBlockMessage(activeFindings),
+      format: loaded.format,
+      elapsedMs: loaded.elapsedMs,
+      analysis,
+      events: loaded.events,
+    };
+  }
+
+  // mode === "enforce" with circuit breaker
+  const enforceCandidates = [];
+  for (const f of activeFindings) {
+    const sig = `${f.rule}:${f.target}`;
+    const prior = interventions[sig] ?? 0;
+    if (prior < maxInterventions) {
+      enforceCandidates.push({ finding: f, sig, prior });
+    }
+  }
+
+  if (enforceCandidates.length === 0) {
+    return {
+      mode,
+      blocked: false,
+      exitCode: 0,
+      circuitBreakerTripped: true,
+      message: `unrig circuit breaker tripped after ${maxInterventions} interventions; downgrading to advisory flag:\n${formatBlockMessage(activeFindings)}`,
+      format: loaded.format,
+      elapsedMs: loaded.elapsedMs,
+      analysis,
+      events: loaded.events,
+    };
+  }
+
+  for (const item of enforceCandidates) {
+    interventions[item.sig] = item.prior + 1;
+  }
+  if (useCache) {
+    saveSessionState(cwd, filePath, loaded.state);
+  }
+
+  return {
+    mode,
+    blocked: true,
+    exitCode: 2,
+    circuitBreakerTripped: false,
+    message: formatBlockMessage(enforceCandidates.map((c) => c.finding)),
+    format: loaded.format,
+    elapsedMs: loaded.elapsedMs,
+    analysis,
+    events: loaded.events,
+  };
+}
