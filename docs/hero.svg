@@ -10,7 +10,7 @@
 
   <!-- Registration crosshairs -->
   <path d="M38 47H52M45 40V54" stroke="#111110" stroke-width="1.5"/>
-  <text x="64" y="52" fill="#111110" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" letter-spacing="1.5">BLACK-BOX TRAJECTORY AUDITOR · NODE &gt;= 20 · 0 DEPS</text>
+  <text x="64" y="52" fill="#111110" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" letter-spacing="1.5">OPEN-SOURCE TRAJECTORY AUDITOR · MIT · 0 DEPS</text>
   <text x="678" y="52" fill="#52524E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" letter-spacing="1">EXHIBIT A · CAUSAL INTEGRITY TAPE</text>
 
   <!-- Left Editorial Column -->
