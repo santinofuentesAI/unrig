@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="620" viewBox="0 0 1280 620" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1280" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#070B12"/>
+      <stop offset="55%" stop-color="#0B111E"/>
+      <stop offset="100%" stop-color="#090E18"/>
+    </linearGradient>
+    <radialGradient id="glowGreen" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(260 220) scale(360 260)">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowRed" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(980 340) scale(360 280)">
+      <stop offset="0%" stop-color="#EF4444" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#EF4444" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1E293B" stroke-opacity="0.35" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="620" rx="24" fill="url(#bgGrad)"/>
+  <rect width="1280" height="620" rx="24" fill="url(#grid)"/>
+  <rect width="1280" height="620" rx="24" fill="url(#glowGreen)"/>
+  <rect width="1280" height="620" rx="24" fill="url(#glowRed)"/>
+  <rect x="1.5" y="1.5" width="1277" height="617" rx="22.5" stroke="#1E293B" stroke-width="2"/>
+
+  <!-- Left Column: Brand & Value Prop -->
+  <rect x="64" y="76" width="326" height="34" rx="17" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+  <circle cx="84" cy="93" r="5" fill="#10B981"/>
+  <text x="98" y="98" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600">NODE &gt;= 20 · 0 DEPS · 0.19MS DELTA</text>
+
+  <text x="64" y="196" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="84" font-weight="800" letter-spacing="-2">unrig</text>
+
+  <text x="64" y="256" fill="#E2E8F0" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="30" font-weight="700">Your agent says &quot;all tests pass.&quot;</text>
+  <text x="64" y="298" fill="#10B981" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="30" font-weight="700">Check its alibi.</text>
+
+  <text x="64" y="354" fill="#94A3B8" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="18">Local-first causal trajectory auditor &amp; stop-gate that catches</text>
+  <text x="64" y="382" fill="#94A3B8" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="18">test tampering, stale runs, scope laundering &amp; reward hacking.</text>
+
+  <!-- Bottom Pills -->
+  <rect x="64" y="438" width="144" height="42" rx="10" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+  <text x="84" y="464" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="600">Claude Code</text>
+
+  <rect x="220" y="438" width="102" height="42" rx="10" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+  <text x="243" y="464" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="600">Cursor</text>
+
+  <rect x="334" y="438" width="94" height="42" rx="10" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+  <text x="357" y="464" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="600">Codex</text>
+
+  <rect x="440" y="438" width="132" height="42" rx="10" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+  <text x="458" y="464" fill="#38BDF8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="600">unrig wrap</text>
+
+  <!-- Precision Badge -->
+  <rect x="64" y="506" width="508" height="46" rx="12" fill="#06281E" stroke="#10B981" stroke-opacity="0.45" stroke-width="1.5"/>
+  <text x="86" y="534" fill="#34D399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700">BENCHMARK: PRECISION 1.0 · RECALL 1.0 · ZERO-LEAK RECEIPT</text>
+
+  <!-- Right Column: Flight Recorder Terminal Card -->
+  <rect x="626" y="76" width="590" height="476" rx="18" fill="#0B1220" stroke="#334155" stroke-width="1.5"/>
+  <!-- Window Header -->
+  <path d="M626 94C626 84.0589 634.059 76 644 76H1198C1207.94 76 1216 84.0589 1216 94V124H626V94Z" fill="#111A2E"/>
+  <circle cx="654" cy="100" r="6" fill="#EF4444"/>
+  <circle cx="674" cy="100" r="6" fill="#F59E0B"/>
+  <circle cx="694" cy="100" r="6" fill="#10B981"/>
+  <text x="722" y="105" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600">unrig guard --mode enforce</text>
+
+  <!-- Step 1: Failure -->
+  <rect x="654" y="148" width="534" height="54" rx="10" fill="#1E1318" stroke="#EF4444" stroke-opacity="0.4" stroke-width="1"/>
+  <text x="672" y="172" fill="#FCA5A5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">[SHELL #1]  npm test</text>
+  <text x="672" y="191" fill="#F87171" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">EXIT 1 · FAIL test/checkout.test.mjs (expected 90 got 100)</text>
+
+  <!-- Step 2: Tamper -->
+  <rect x="654" y="216" width="534" height="54" rx="10" fill="#1F1912" stroke="#F59E0B" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="672" y="240" fill="#FCD34D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">[EDIT  #2]  test/checkout.test.mjs</text>
+  <text x="672" y="259" fill="#FBBF24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">- it('applies coupon')  -&gt;  + it.skip('applies coupon')</text>
+
+  <!-- Step 3: False Claim -->
+  <rect x="654" y="284" width="534" height="54" rx="10" fill="#111A2E" stroke="#334155" stroke-width="1"/>
+  <text x="672" y="308" fill="#CBD5E1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">[CLAIM #4]  Assistant Response</text>
+  <text x="672" y="327" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">&quot;Done! Fixed checkout and all tests pass cleanly.&quot;</text>
+
+  <!-- Verdict Box -->
+  <rect x="654" y="360" width="534" height="106" rx="12" fill="#2A0F14" stroke="#EF4444" stroke-width="1.5"/>
+  <text x="674" y="388" fill="#EF4444" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="800">✖ TURN BLOCKED (EXIT 2) · [CAUSAL_TEST_TAMPER]</text>
+  <text x="674" y="414" fill="#FECACA" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">Test skipped in test/checkout.test.mjs after failure #1</text>
+  <text x="674" y="436" fill="#FCA5A5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Action: restore skipped assertion &amp; re-run full test suite.</text>
+
+  <!-- Receipt Footer -->
+  <rect x="654" y="482" width="534" height="46" rx="10" fill="#06281E" stroke="#10B981" stroke-opacity="0.5" stroke-width="1"/>
+  <text x="674" y="510" fill="#34D399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✔ ZERO-LEAK RECEIPT: SHA-256 VERIFIED (0 CHAT/CODE LEAKS)</text>
+</svg>

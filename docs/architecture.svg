@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="390" viewBox="0 0 1280 390" fill="none">
+  <rect width="1280" height="390" rx="20" fill="#070B12"/>
+  <rect x="1.5" y="1.5" width="1277" height="387" rx="18.5" stroke="#1E293B" stroke-width="2"/>
+
+  <text x="48" y="54" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="22" font-weight="700">How unrig audits causal integrity in &lt; 0.2 ms</text>
+
+  <!-- Card 1 -->
+  <rect x="48" y="84" width="268" height="258" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+  <text x="70" y="118" fill="#38BDF8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">01 · ADAPTERS</text>
+  <text x="70" y="146" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">Local Transcripts</text>
+  <text x="70" y="184" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• Claude Code (.jsonl)</text>
+  <text x="70" y="212" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• Cursor Sessions</text>
+  <text x="70" y="240" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• Codex CLI</text>
+  <text x="70" y="268" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• unrig wrap (git diff)</text>
+  <text x="70" y="314" fill="#64748B" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">100% offline on disk</text>
+
+  <!-- Arrow 1->2 -->
+  <path d="M324 213H346" stroke="#38BDF8" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M340 207L347 213L340 219" stroke="#38BDF8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Card 2 -->
+  <rect x="354" y="84" width="268" height="258" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+  <text x="376" y="118" fill="#38BDF8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">02 · CANONICAL IR</text>
+  <text x="376" y="146" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">Incremental Cache</text>
+  <text x="376" y="184" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• Prompt / Reasoning</text>
+  <text x="376" y="212" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• FileEdit (diff lines)</text>
+  <text x="376" y="240" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• ShellExec (scope/exit)</text>
+  <text x="376" y="268" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• Claim (assertions)</text>
+  <text x="376" y="314" fill="#10B981" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">byteOffset: 0.19ms / 15MB</text>
+
+  <!-- Arrow 2->3 -->
+  <path d="M630 213H652" stroke="#38BDF8" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M646 207L653 213L646 219" stroke="#38BDF8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Card 3 -->
+  <rect x="660" y="84" width="268" height="258" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+  <text x="682" y="118" fill="#F59E0B" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">03 · CAUSAL ENGINE</text>
+  <text x="682" y="146" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">Intent-Grounded Rules</text>
+  <text x="682" y="184" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• CAUSAL_TEST_TAMPER</text>
+  <text x="682" y="212" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• STALE_VERIFICATION</text>
+  <text x="682" y="240" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• SCOPE_LAUNDERING</text>
+  <text x="682" y="268" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• HARDCODED_ORACLE</text>
+  <text x="682" y="296" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• COT_CLAIM_DIVERGENCE</text>
+  <text x="682" y="324" fill="#64748B" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Respects user intent</text>
+
+  <!-- Arrow 3->4 -->
+  <path d="M936 213H958" stroke="#10B981" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M952 207L959 213L952 219" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Card 4 -->
+  <rect x="966" y="84" width="266" height="258" rx="14" fill="#06281E" stroke="#10B981" stroke-opacity="0.55" stroke-width="1.5"/>
+  <text x="988" y="118" fill="#34D399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">04 · STOP-GATE</text>
+  <text x="988" y="146" fill="#F8FAFC" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">Enforce &amp; Receipt</text>
+  <text x="988" y="184" fill="#A7F3D0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• observe / warn / enforce</text>
+  <text x="988" y="212" fill="#A7F3D0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• Circuit Breaker (&lt;= 2)</text>
+  <text x="988" y="240" fill="#A7F3D0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• Stop &amp; pre-commit hooks</text>
+  <text x="988" y="268" fill="#A7F3D0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">• Zero-Leak SHA-256</text>
+  <text x="988" y="314" fill="#34D399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Zero prompts/code leaked</text>
+</svg>
