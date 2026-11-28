@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { analyzeEvents, evaluateGate } from "../src/gate/engine.mjs";
+import { analyzeEvents, evaluateGate, formatHookOutput } from "../src/gate/engine.mjs";
 import { installHooks, runHookFromStdin } from "../src/gate/hooks.mjs";
 import { generateReceipt, verifyReceipt } from "../src/gate/receipt.mjs";
 import { EVENT_TYPES } from "../src/ir/schema.mjs";
@@ -31,6 +31,11 @@ test("evaluateGate enforces circuit breaker after maxInterventions=2 and handles
     const block1 = evaluateGate({ filePath, cwd: tmp, mode: "enforce", maxInterventions: 2, useCache: true });
     assert.equal(block1.blocked, true);
     assert.equal(block1.exitCode, 2);
+    assert.match(block1.message, /Fix:\s+Run the verification suite/);
+    const hookOut = formatHookOutput(block1);
+    assert.equal(hookOut.decision, "block");
+    assert.equal(hookOut.findings[0].rule, "STALE_VERIFICATION");
+    assert.match(hookOut.findings[0].fix, /src\/billing\.js/);
 
     const block2 = evaluateGate({ filePath, cwd: tmp, mode: "enforce", maxInterventions: 2, useCache: true });
     assert.equal(block2.blocked, true);

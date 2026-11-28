@@ -10,7 +10,7 @@
   <a href="https://github.com/santinofuentesAI/unrig/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/santinofuentesAI/unrig/ci.yml?branch=main&style=flat-square&label=CI&color=111110" alt="CI" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-111110?style=flat-square" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/deps-0-FF3B00?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-18%20passing-111110?style=flat-square" alt="18 tests passing" />
+  <img src="https://img.shields.io/badge/tests-19%20passing-111110?style=flat-square" alt="19 tests passing" />
   <img src="https://img.shields.io/badge/license-MIT-52524E?style=flat-square" alt="MIT License" />
 </p>
 
@@ -56,7 +56,7 @@ git clone https://github.com/santinofuentesAI/unrig
 cd unrig
 node bin/unrig.mjs demo     # Offline demo + Zero-Leak Receipt verification
 node bin/unrig.mjs bench    # Precision/Recall + 15MB incremental latency gate
-npm test                    # 18/18 tests (node --test, zero network)
+npm test                    # 19/19 tests (node --test, zero network)
 ```
 
 ### CLI
@@ -65,7 +65,7 @@ npm test                    # 18/18 tests (node --test, zero network)
 node bin/unrig.mjs audit [file|dir] [--json]               # Audit transcript or discover workspace sessions
 node bin/unrig.mjs report [dir] [--json]                   # Per-harness & per-rule integrity scorecard
 node bin/unrig.mjs init [--mode observe|warn|enforce]      # Install Claude Stop, Cursor stop & git pre-commit
-node bin/unrig.mjs guard --mode enforce                    # Run gate over stdin hook payload or --session
+node bin/unrig.mjs guard --mode enforce [--format hook]    # Run gate with actionable Fix: feedback or hook JSON
 node bin/unrig.mjs wrap -- npm test                        # IDE-agnostic wrapper logging git diff + exit code
 node bin/unrig.mjs receipt [--out FILE] [--verify FILE]    # Generate or verify Zero-Leak Integrity Receipt
 node bin/unrig.mjs doctor                                  # Inspect Node version, hooks, and local sessions

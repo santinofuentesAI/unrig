@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { discoverSessions, loadSessionIncremental } from "../adapters/detect.mjs";
 import { getWrappedLogPath, runWrappedCommand, syncWrappedWorkingTree } from "../adapters/wrap.mjs";
 import { runBenchmark } from "../bench/runner.mjs";
-import { VALID_MODES, analyzeEvents, evaluateGate } from "../gate/engine.mjs";
+import { VALID_MODES, analyzeEvents, evaluateGate, formatHookOutput } from "../gate/engine.mjs";
 import { diffAgainstLastRun, loadLastRun, saveLastRun } from "../gate/history.mjs";
 import { installHooks, runHookFromStdin, runPreCompactFromStdin, runReinjectFromStdin } from "../gate/hooks.mjs";
 import { generateReceipt, verifyReceipt } from "../gate/receipt.mjs";
@@ -203,17 +203,29 @@ function runGuard(flags) {
     return 1;
   }
 
-  let res;
-  if (typeof flags.session === "string") {
-    res = evaluateGate({
+  const res = typeof flags.session === "string"
+    ? evaluateGate({
       filePath: path.resolve(flags.session),
       cwd,
       mode,
       useCache: true,
-    });
-  } else {
-    const stdinText = (!process.stdin.isTTY || flags.stdin) ? fs.readFileSync(0, "utf8") : "";
-    res = runHookFromStdin({ mode, cwd, stdinText });
+    })
+    : runHookFromStdin({ mode, cwd, stdinText: (!process.stdin.isTTY || flags.stdin) ? fs.readFileSync(0, "utf8") : "" });
+
+  const format = typeof flags.format === "string" ? flags.format : "text";
+  if (format === "hook") {
+    process.stdout.write(JSON.stringify(formatHookOutput(res), null, 2) + "\n");
+    return res.exitCode;
+  }
+  if (format === "json") {
+    process.stdout.write(JSON.stringify({
+      blocked: res.blocked,
+      exitCode: res.exitCode,
+      circuitBreakerTripped: res.circuitBreakerTripped,
+      message: res.message,
+      findings: res.analysis?.latestTurnFindings || [],
+    }, null, 2) + "\n");
+    return res.exitCode;
   }
 
   if (res.message) {

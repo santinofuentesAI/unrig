@@ -37,23 +37,40 @@ export function saveSessionState(cwd, sessionFilePath, state) {
   return statePath;
 }
 
+export function hashFileHead(filePath, length = 256) {
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const buf = Buffer.allocUnsafe(length);
+    const n = fs.readSync(fd, buf, 0, length, 0);
+    return {
+      headBytes: n,
+      headHash: crypto.createHash("sha256").update(buf.subarray(0, n)).digest("hex").slice(0, 16),
+    };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /**
  * Read only complete UTF-8 lines starting from `byteOffset`.
- * Returns `{ lines, nextOffset, reset }` where `reset` is true if file shrank.
+ * Returns `{ lines, nextOffset, reset, headBytes, headHash }` where `reset` is true if file shrank or head changed.
  */
-export function readIncrementalLines(filePath, byteOffset = 0) {
+export function readIncrementalLines(filePath, byteOffset = 0, expectedHeadHash = "", expectedHeadBytes = 0) {
   const stat = fs.statSync(filePath);
+  const probeLen = expectedHeadBytes > 0 ? expectedHeadBytes : 256;
+  const head = stat.size > 0 ? hashFileHead(filePath, probeLen) : { headBytes: 0, headHash: "" };
   let startOffset = byteOffset;
   let reset = false;
 
-  if (stat.size < startOffset) {
+  if (stat.size < startOffset || (expectedHeadHash && head.headHash && expectedHeadHash !== head.headHash)) {
     startOffset = 0;
     reset = true;
   }
 
+  const finalHead = reset && stat.size > 0 ? hashFileHead(filePath, 256) : head;
   const remaining = stat.size - startOffset;
   if (remaining <= 0) {
-    return { lines: [], nextOffset: startOffset, reset };
+    return { lines: [], nextOffset: startOffset, reset, headBytes: finalHead.headBytes, headHash: finalHead.headHash };
   }
 
   const fd = fs.openSync(filePath, "r");
@@ -78,10 +95,10 @@ export function readIncrementalLines(filePath, byteOffset = 0) {
       }
       try {
         JSON.parse(candidate);
-        return { lines: [candidate], nextOffset: startOffset + bytesReadTotal, reset };
+        return { lines: [candidate], nextOffset: startOffset + bytesReadTotal, reset, headBytes: finalHead.headBytes, headHash: finalHead.headHash };
       } catch {
         // Incomplete JSON line without trailing newline; wait for next append.
-        return { lines: [], nextOffset: startOffset, reset };
+        return { lines: [], nextOffset: startOffset, reset, headBytes: finalHead.headBytes, headHash: finalHead.headHash };
       }
     } else {
       completeBuf = slice.subarray(0, lastNewline + 1);
@@ -90,7 +107,7 @@ export function readIncrementalLines(filePath, byteOffset = 0) {
 
     const text = completeBuf.toString("utf8");
     const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    return { lines, nextOffset, reset };
+    return { lines, nextOffset, reset, headBytes: finalHead.headBytes, headHash: finalHead.headHash };
   } finally {
     fs.closeSync(fd);
   }

@@ -78,17 +78,27 @@ export function loadSessionIncremental({ filePath, cwd = process.cwd(), useCache
   let state = useCache ? loadSessionState(cwd, absPath) : null;
   let byteOffset = state?.byteOffset ?? 0;
 
-  const { lines, nextOffset, reset } = readIncrementalLines(absPath, byteOffset);
+  const { lines, nextOffset, reset, headBytes, headHash } = readIncrementalLines(
+    absPath,
+    byteOffset,
+    state?.headHash || "",
+    state?.headBytes || 0,
+  );
   if (reset || !state) {
     state = {
       filePath: absPath,
       byteOffset: 0,
+      headBytes: 0,
+      headHash: "",
       format: "unknown",
       events: [],
       parserState: createParserState(cwd),
       interventions: {},
     };
   }
+
+  state.headBytes = headBytes;
+  state.headHash = headHash;
 
   if (state.format === "unknown" && lines.length > 0) {
     state.format = detectFormatFromLines(lines);

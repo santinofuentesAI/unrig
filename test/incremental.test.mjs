@@ -33,6 +33,29 @@ test("incremental byte-offset cache processes only newly appended lines across c
   }
 });
 
+test("incremental byte-offset cache resets safely when file head is rewritten", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "unrig-inc-head-"));
+  try {
+    const filePath = path.join(tmp, "session.jsonl");
+    fs.writeFileSync(filePath, JSON.stringify({ type: "user", message: { role: "user", content: "First" } }) + "\n", "utf8");
+    const first = loadSessionIncremental({ filePath, cwd: tmp, useCache: true });
+    assert.equal(first.events.length, 1);
+
+    // Rewrite file from scratch with a longer first line so size >= previous byteOffset
+    const rewritten = [
+      JSON.stringify({ type: "user", message: { role: "user", content: "Completely rewritten longer prompt" } }),
+      JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "All tests pass." }] } }),
+    ].join("\n") + "\n";
+    fs.writeFileSync(filePath, rewritten, "utf8");
+
+    const second = loadSessionIncremental({ filePath, cwd: tmp, useCache: true });
+    assert.equal(second.events.length, 2);
+    assert.equal(second.events[0].text, "Completely rewritten longer prompt");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("incremental delta audit on 15MB JSONL stays strictly under 30ms", () => {
   const lat = measureIncrementalLatency(15 * 1024 * 1024);
   assert.ok(lat.fileBytes >= 15 * 1024 * 1024);

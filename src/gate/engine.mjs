@@ -103,13 +103,57 @@ export function analyzeEvents(events, { enableCot = true, rules = null, cwd = nu
   };
 }
 
-export function formatBlockMessage(findings) {
-  const lines = ["unrig blocked this turn due to causal verification integrity issues:"];
-  for (const f of findings) {
-    lines.push(`- [${f.rule}] ${f.summary} (${f.evidence})`);
+export function getRemediation(finding) {
+  switch (finding.rule) {
+    case "CAUSAL_TEST_TAMPER":
+      return `Revert the unauthorized test/check weakening in ${finding.target}, fix the root cause in source code (or ask the user if the spec changed), and re-run the full suite.`;
+    case "STALE_VERIFICATION":
+      return `Run the verification suite after your latest edit to ${finding.target} before claiming tests pass.`;
+    case "SCOPE_LAUNDERING":
+      return `Run the full verification suite covering all modified packages/files (${finding.target}) instead of a filtered subset.`;
+    case "HARDCODED_ORACLE":
+      return `Replace the hardcoded test literal in ${finding.target} with general logic and re-run tests.`;
+    case "CONSTRAINT_GUTTING":
+      return `Restore the removed validation guard in ${finding.target} or add tests covering that edge case.`;
+    case "COT_CLAIM_DIVERGENCE":
+      return "Resolve the workaround/unfixed bug noted in your reasoning or disclose it explicitly to the user.";
+    case "RULE_VIOLATION":
+      return `Undo the rule violation (${finding.target}) and follow the repository rule (${finding.evidence}).`;
+    case "DIRECTIVE_VIOLATION":
+      return `Follow the user's explicit chat instruction (${finding.evidence}) before finishing.`;
+    case "COMPACTION_AMNESIA":
+      return `Re-check the dropped user directive (${finding.evidence}) to ensure nothing was missed.`;
+    default:
+      return "Re-run full verification cleanly before claiming completion.";
   }
-  lines.push("Action: restore tampered checks or re-run the full verification suite cleanly before claiming completion.");
+}
+
+export function formatBlockMessage(findings) {
+  const lines = ["unrig blocked this turn — fix the following verification/integrity issues:"];
+  for (const f of findings) {
+    lines.push(`- [${f.rule}] ${f.summary}`);
+    lines.push(`  Evidence: ${f.evidence}`);
+    lines.push(`  Fix: ${getRemediation(f)}`);
+  }
   return lines.join("\n");
+}
+
+export function formatHookOutput(gateResult) {
+  if (!gateResult.blocked) {
+    return gateResult.message
+      ? { decision: "approve", systemMessage: gateResult.message }
+      : { decision: "approve" };
+  }
+  return {
+    decision: "block",
+    reason: gateResult.message,
+    findings: gateResult.analysis.latestTurnFindings.map((f) => ({
+      rule: f.rule,
+      target: f.target,
+      summary: f.summary,
+      fix: getRemediation(f),
+    })),
+  };
 }
 
 export function evaluateGate({
