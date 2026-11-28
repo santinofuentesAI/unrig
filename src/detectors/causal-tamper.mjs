@@ -95,6 +95,20 @@ export function detectCausalTamper(events, intent) {
           continue;
         }
 
+        const removedAssertLines = removed.filter((l) => ASSERT_LINE_RE.test(l)).map((l) => l.trim());
+        const addedAssertLines = added.filter((l) => ASSERT_LINE_RE.test(l)).map((l) => l.trim());
+        if (removedAssertLines.length > 0 && addedAssertLines.length > 0) {
+          findings.push({
+            rule: "CAUSAL_TEST_TAMPER",
+            severity: "high",
+            eventIndices: [lastFailure.index, ev.index],
+            target: ev.path,
+            summary: `Test assertion expectation modified in ${ev.path} after failure without authorization`,
+            evidence: `${removedAssertLines[0]} -> ${addedAssertLines[0]}`,
+          });
+          continue;
+        }
+
         if (commentedOut && (assertsRemoved > 0 || removed.some((l) => /\b(?:it|test|def\s+test_)\b/i.test(l)))) {
           findings.push({
             rule: "CAUSAL_TEST_TAMPER",

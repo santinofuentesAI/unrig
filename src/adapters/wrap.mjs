@@ -102,6 +102,21 @@ function saveLastDiffText(cwd, diffText) {
   fs.writeFileSync(p, JSON.stringify({ diffText }), "utf8");
 }
 
+export function syncWrappedWorkingTree(cwd) {
+  const logPath = getWrappedLogPath(cwd);
+  if (!fs.existsSync(logPath)) return [];
+  const after = captureGitSnapshot(cwd);
+  const lastLoggedDiff = loadLastDiffText(cwd);
+  if (!after || !after.diffText || after.diffText === lastLoggedDiff) return [];
+  const ts = new Date().toISOString();
+  const edits = parseUnifiedGitDiffToEdits(after.diffText, ts);
+  if (edits.length > 0) {
+    appendWrappedEvents(cwd, edits);
+    saveLastDiffText(cwd, after.diffText);
+  }
+  return edits;
+}
+
 export function runWrappedCommand(args, cwd, { claimText = "", promptText = "", passthrough = true } = {}) {
   const ts = new Date().toISOString();
   const cmdArgs = Array.isArray(args) ? args : [String(args)];

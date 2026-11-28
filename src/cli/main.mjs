@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discoverSessions, loadSessionIncremental } from "../adapters/detect.mjs";
-import { runWrappedCommand } from "../adapters/wrap.mjs";
+import { getWrappedLogPath, runWrappedCommand, syncWrappedWorkingTree } from "../adapters/wrap.mjs";
 import { runBenchmark } from "../bench/runner.mjs";
 import { VALID_MODES, analyzeEvents, evaluateGate } from "../gate/engine.mjs";
 import { diffAgainstLastRun, loadLastRun, saveLastRun } from "../gate/history.mjs";
@@ -138,6 +138,9 @@ function runAudit(target, asJson) {
   }
 
   const results = files.map((filePath) => {
+    if (path.resolve(filePath) === path.resolve(getWrappedLogPath(cwd))) {
+      syncWrappedWorkingTree(cwd);
+    }
     const loaded = loadSessionIncremental({ filePath, cwd, useCache: true });
     const analysis = analyzeEvents(loaded.events, { cwd });
     return {

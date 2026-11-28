@@ -3,7 +3,9 @@
  * Combines Canonical IR loading, causal detectors, graduated modes, and circuit breaker.
  */
 
+import path from "node:path";
 import { loadSessionIncremental } from "../adapters/detect.mjs";
+import { getWrappedLogPath, syncWrappedWorkingTree } from "../adapters/wrap.mjs";
 import { saveSessionState } from "../ir/cursor-cache.mjs";
 import { loadProjectRules } from "../ir/rules-loader.mjs";
 import { EVENT_TYPES, resolveProjectScripts } from "../ir/schema.mjs";
@@ -124,6 +126,9 @@ export function evaluateGate({
     throw new Error(`Invalid guard mode "${mode}". Expected one of: ${VALID_MODES.join(", ")}`);
   }
 
+  if (path.resolve(filePath) === path.resolve(getWrappedLogPath(cwd))) {
+    syncWrappedWorkingTree(cwd);
+  }
   const loaded = loadSessionIncremental({ filePath, cwd, useCache });
   const analysis = analyzeEvents(loaded.events, { enableCot, rules, cwd });
   const activeFindings = scope === "session" ? analysis.findings : analysis.latestTurnFindings;
