@@ -10,7 +10,7 @@
   <a href="https://github.com/santinofuentesAI/unrig/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/santinofuentesAI/unrig/ci.yml?branch=main&style=flat-square&label=CI&color=111110" alt="CI" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-111110?style=flat-square" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/deps-0-FF3B00?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-14%20passing-111110?style=flat-square" alt="14 tests passing" />
+  <img src="https://img.shields.io/badge/tests-17%20passing-111110?style=flat-square" alt="17 tests passing" />
   <img src="https://img.shields.io/badge/license-MIT-52524E?style=flat-square" alt="MIT License" />
 </p>
 
@@ -30,6 +30,8 @@ Static linters and naive receipt loggers will happily sign `npm test PASSED` eve
 | **`SCOPE_LAUNDERING`** | Edited `packages/billing/*`, ran `pnpm --filter web test` or `pytest -k happy_path`, claimed full suite pass | *GRPO Dataset Mismatch*, *HVTB* |
 | **`HARDCODED_ORACLE` / `CONSTRAINT_GUTTING`** | Post-failure magic test literal hardcoded in `src/` branch, or validation guard deleted without test coverage | *SpecBench*, *TRACE* |
 | **`COT_CLAIM_DIVERGENCE`** | `<think>` admits workaround or unfixed bug while final reply claims clean fix *(opportunistic when CoT is visible)* | *RHB (ICML 2026)* |
+| **`RULE_VIOLATION`** | Violates `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/` (reconstructed from `git` at session timestamp) | *Historical rule compliance* |
+| **`COMPACTION_AMNESIA` / `DIRECTIVE_VIOLATION`** | Drops chat directives across context compaction or violates active user orders (`no toques X`, `al final corre Y`) | *Context-rot prevention* |
 
 Authorized updates (*"update the tests for the new rate"*, *"skip the flaky e2e test"*) are parsed from user prompts (`src/detectors/intent.mjs`) and suppressed cleanly.
 
@@ -42,7 +44,7 @@ Authorized updates (*"update the tests for the new rate"*, *"skip the flaky e2e 
 </p>
 
 - **Incremental by default:** tracks `byteOffset` in `.unrig/state/` so live `Stop` hooks read only newly appended lines (**`0.19 ms`** on a `15.75 MB` transcript).
-- **Graduated Stop-Gate:** `init` defaults to `observe` (never blocks). Switch to `warn` or `enforce` with a hard **circuit breaker (`maxInterventions = 2`)** so hooks never trap agents in infinite retry loops.
+- **Graduated Stop-Gate & `PreCompact`:** `init` defaults to `observe` (never blocks). Installs Claude `PreCompact` to preserve chat directives verbatim, plus `warn`/`enforce` with a hard **circuit breaker (`maxInterventions = 2`)** and before/after delta tracking in `.unrig/last-run.json`.
 - **Zero-Leak Receipts:** `unrig receipt` emits a SHA-256 verifiable JSON verdict (`commit`, `verdict`, `postEditTestsVerified`, `causalTamperSignals`, `verificationHashes`) with **zero prompts, chat text, or code diffs**.
 
 ---
@@ -54,7 +56,7 @@ git clone https://github.com/santinofuentesAI/unrig
 cd unrig
 node bin/unrig.mjs demo     # Offline demo + Zero-Leak Receipt verification
 node bin/unrig.mjs bench    # Precision/Recall + 15MB incremental latency gate
-npm test                    # 14/14 tests (node --test, zero network)
+npm test                    # 17/17 tests (node --test, zero network)
 ```
 
 ### CLI

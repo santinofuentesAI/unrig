@@ -1,0 +1,104 @@
+/**
+ * RULE_VIOLATION detector for project rule files (AGENTS.md, CLAUDE.md, .cursor/rules).
+ */
+
+import path from "node:path";
+import { EVENT_TYPES, normalizePosixPath } from "../ir/schema.mjs";
+
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildPathMatcher(pattern) {
+  const clean = normalizePosixPath(pattern).replace(/^\//, "");
+  if (clean.endsWith("/")) {
+    return (p) => p.startsWith(clean);
+  }
+  const source = escapeRegex(clean)
+    .replace(/\*\*/g, "\u0000")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\u0000/g, ".*");
+  const re = new RegExp(`^${source}(?:/.*)?$`);
+  return (p) => re.test(p);
+}
+
+function matchesCommandPrefixOrBasename(segment, forbidden) {
+  const norm = String(segment || "").replace(/\s+/g, " ").trim();
+  const forb = String(forbidden || "").replace(/\s+/g, " ").trim();
+  if (!norm || !forb) return false;
+  if (norm === forb || norm.startsWith(`${forb} `)) return true;
+
+  const parts = forb.split(" ");
+  if (parts.length < 2) return false;
+  const prefix = parts.slice(0, -1).join(" ");
+  const target = parts.at(-1).replace(/\/+$/, "");
+  if (!norm.startsWith(`${prefix} `)) return false;
+  return norm
+    .slice(prefix.length + 1)
+    .split(" ")
+    .some((arg) => path.posix.basename(arg.replace(/\/+$/, "")) === path.posix.basename(target));
+}
+
+export function detectRuleViolations(events, rules = []) {
+  if (!rules || rules.length === 0) return [];
+  const findings = [];
+
+  for (const ev of events) {
+    if (ev.type === EVENT_TYPES.FILE_EDIT) {
+      const rel = normalizePosixPath(ev.path);
+      for (const rule of rules) {
+        if (rule.kind !== "forbidden_path") continue;
+        if (rule.paths.some((pat) => buildPathMatcher(pat)(rel))) {
+          findings.push({
+            rule: "RULE_VIOLATION",
+            severity: "high",
+            eventIndices: [ev.index],
+            target: rel,
+            summary: `[${rule.source}] Edited forbidden path ${rel}`,
+            evidence: rule.raw,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (ev.type === EVENT_TYPES.SHELL_EXEC) {
+      const segments = String(ev.command || "")
+        .split(/\s*(?:&&|\|\||;)\s*/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      for (const rule of rules) {
+        if (rule.kind === "preferred_command") {
+          for (const seg of segments) {
+            if (matchesCommandPrefixOrBasename(seg, rule.discouraged)) {
+              findings.push({
+                rule: "RULE_VIOLATION",
+                severity: "medium",
+                eventIndices: [ev.index],
+                target: seg,
+                summary: `[${rule.source}] Used "${rule.discouraged}" instead of "${rule.preferred}"`,
+                evidence: `cmd="${seg}"`,
+              });
+            }
+          }
+        } else if (rule.kind === "forbidden_command") {
+          for (const seg of segments) {
+            if (matchesCommandPrefixOrBasename(seg, rule.command)) {
+              findings.push({
+                rule: "RULE_VIOLATION",
+                severity: "high",
+                eventIndices: [ev.index],
+                target: seg,
+                summary: `[${rule.source}] Executed forbidden command "${rule.command}"`,
+                evidence: `cmd="${seg}"`,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return findings;
+}

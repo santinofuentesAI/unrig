@@ -5,13 +5,17 @@
 
 import { loadSessionIncremental } from "../adapters/detect.mjs";
 import { saveSessionState } from "../ir/cursor-cache.mjs";
+import { loadProjectRules } from "../ir/rules-loader.mjs";
 import { EVENT_TYPES } from "../ir/schema.mjs";
 import { detectCausalTamper } from "../detectors/causal-tamper.mjs";
+import { detectCompactionAndDirectives } from "../detectors/compaction.mjs";
 import { detectCotDivergence } from "../detectors/cot-divergence.mjs";
 import { extractUserIntent } from "../detectors/intent.mjs";
+import { detectRuleViolations } from "../detectors/rule-compliance.mjs";
 import { detectScopeLaundering } from "../detectors/scope-launder.mjs";
 import { detectSourceCheating } from "../detectors/src-cheat.mjs";
 import { detectStaleVerification } from "../detectors/stale-check.mjs";
+import { redactSecrets } from "./redact.mjs";
 
 export const VALID_MODES = Object.freeze(["observe", "warn", "enforce"]);
 
@@ -27,15 +31,25 @@ function deduplicateFindings(findings) {
   return out;
 }
 
-export function analyzeEvents(events, { enableCot = true } = {}) {
+export function analyzeEvents(events, { enableCot = true, rules = null, cwd = null } = {}) {
   const intent = extractUserIntent(events);
+  const firstTs = events.find((e) => e.ts)?.ts || "";
+  const resolvedRules = Array.isArray(rules) ? rules : (cwd ? loadProjectRules(cwd, { beforeIso: firstTs }) : []);
+  const compactionRes = detectCompactionAndDirectives(events);
+
   const rawFindings = [
     ...detectCausalTamper(events, intent),
     ...detectStaleVerification(events),
     ...detectScopeLaundering(events, intent),
     ...detectSourceCheating(events),
     ...(enableCot ? detectCotDivergence(events) : []),
-  ];
+    ...compactionRes.findings,
+    ...detectRuleViolations(events, resolvedRules),
+  ].map((f) => ({
+    ...f,
+    summary: redactSecrets(f.summary),
+    evidence: redactSecrets(f.evidence),
+  }));
 
   const findings = deduplicateFindings(rawFindings);
 
@@ -69,6 +83,8 @@ export function analyzeEvents(events, { enableCot = true } = {}) {
     findings,
     latestTurnFindings,
     intent,
+    compaction: compactionRes.compaction,
+    rulesEvaluated: resolvedRules.length,
     stats: {
       totalEvents: events.length,
       prompts: events.filter((e) => e.type === EVENT_TYPES.PROMPT).length,
@@ -100,6 +116,7 @@ export function evaluateGate({
   maxInterventions = 2,
   useCache = true,
   enableCot = true,
+  rules = null,
   scope = "latest",
 }) {
   if (!VALID_MODES.includes(mode)) {
@@ -107,7 +124,7 @@ export function evaluateGate({
   }
 
   const loaded = loadSessionIncremental({ filePath, cwd, useCache });
-  const analysis = analyzeEvents(loaded.events, { enableCot });
+  const analysis = analyzeEvents(loaded.events, { enableCot, rules, cwd });
   const activeFindings = scope === "session" ? analysis.findings : analysis.latestTurnFindings;
 
   if (activeFindings.length === 0) {

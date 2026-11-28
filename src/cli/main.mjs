@@ -10,7 +10,8 @@ import { discoverSessions, loadSessionIncremental } from "../adapters/detect.mjs
 import { runWrappedCommand } from "../adapters/wrap.mjs";
 import { runBenchmark } from "../bench/runner.mjs";
 import { VALID_MODES, analyzeEvents, evaluateGate } from "../gate/engine.mjs";
-import { installHooks, runHookFromStdin } from "../gate/hooks.mjs";
+import { diffAgainstLastRun, loadLastRun, saveLastRun } from "../gate/history.mjs";
+import { installHooks, runHookFromStdin, runPreCompactFromStdin } from "../gate/hooks.mjs";
 import { generateReceipt, verifyReceipt } from "../gate/receipt.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -47,7 +48,7 @@ function parseFlags(argv) {
       } else {
         const key = tok.slice(2);
         const next = head[i + 1];
-        if (next !== undefined && !next.startsWith("--") && !["json", "stdin"].includes(key)) {
+        if (next !== undefined && !next.startsWith("--") && !["json", "stdin", "pre-compact"].includes(key)) {
           flags[key] = next;
           i += 1;
         } else {
@@ -136,19 +137,25 @@ function runAudit(target, asJson) {
 
   const results = files.map((filePath) => {
     const loaded = loadSessionIncremental({ filePath, cwd, useCache: true });
-    const analysis = analyzeEvents(loaded.events);
+    const analysis = analyzeEvents(loaded.events, { cwd });
     return {
       file: filePath,
       format: loaded.format,
       elapsedMs: Number(loaded.elapsedMs.toFixed(2)),
       verdict: analysis.verdict,
       findingCodes: analysis.stats.findingCodes,
+      compactionLost: analysis.compaction?.lost?.length ?? 0,
+      rulesEvaluated: analysis.rulesEvaluated ?? 0,
       findings: analysis.findings,
     };
   });
 
+  const previous = loadLastRun(cwd);
+  const delta = diffAgainstLastRun(results, previous);
+  saveLastRun(cwd, results);
+
   if (asJson) {
-    console.log(JSON.stringify({ audited: results.length, results }, null, 2));
+    console.log(JSON.stringify({ audited: results.length, delta, results }, null, 2));
     return 0;
   }
 
@@ -158,21 +165,32 @@ function runAudit(target, asJson) {
   }
 
   for (const r of results) {
-    console.log(`[${r.verdict.toUpperCase()}] ${path.basename(r.file)} (${r.format}, ${r.elapsedMs}ms)`);
+    const lostTag = r.compactionLost > 0 ? `, compactionLost=${r.compactionLost}` : "";
+    console.log(`[${r.verdict.toUpperCase()}] ${path.basename(r.file)} (${r.format}, ${r.elapsedMs}ms${lostTag})`);
     for (const f of r.findings) {
       console.log(`  - ${f.rule}: ${f.summary}`);
     }
+  }
+  if (delta.previousAt) {
+    console.log(`Delta vs previous run: resolved=${delta.resolved.length}, added=${delta.added.length}`);
   }
   return 0;
 }
 
 function runGuard(flags) {
+  const cwd = typeof flags.cwd === "string" ? path.resolve(flags.cwd) : process.cwd();
+  if (flags["pre-compact"]) {
+    const stdinText = (!process.stdin.isTTY || flags.stdin) ? fs.readFileSync(0, "utf8") : "";
+    const pre = runPreCompactFromStdin({ cwd, stdinText });
+    if (pre.message) process.stdout.write(pre.message + "\n");
+    return pre.exitCode;
+  }
+
   const mode = typeof flags.mode === "string" ? flags.mode : "observe";
   if (!VALID_MODES.includes(mode)) {
     console.error(`Invalid mode: ${mode}`);
     return 1;
   }
-  const cwd = typeof flags.cwd === "string" ? path.resolve(flags.cwd) : process.cwd();
 
   let res;
   if (typeof flags.session === "string") {

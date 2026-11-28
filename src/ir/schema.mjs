@@ -12,6 +12,7 @@ export const EVENT_TYPES = Object.freeze({
   FILE_EDIT: "FileEdit",
   SHELL_EXEC: "ShellExec",
   CLAIM: "Claim",
+  COMPACTION: "Compaction",
 });
 
 const TEST_PATH_RE = /(?:^|\/)(?:__tests__|tests?|spec)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.(?:py|go|rs|mjs|js|ts)$|(?:^|\/)test_[^/]+\.py$/i;
@@ -302,5 +303,14 @@ export function makeClaimEvent({ index = 0, ts = "", text = "" }) {
     index,
     ts: String(ts || ""),
     text: String(text || ""),
+  };
+}
+
+export function makeCompactionEvent({ index = 0, ts = "", summaryText = "" }) {
+  return {
+    type: EVENT_TYPES.COMPACTION,
+    index,
+    ts: String(ts || ""),
+    summaryText: String(summaryText || ""),
   };
 }

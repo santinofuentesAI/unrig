@@ -4,10 +4,12 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { discoverSessions } from "../adapters/detect.mjs";
+import { discoverSessions, loadSessionIncremental } from "../adapters/detect.mjs";
+import { detectCompactionAndDirectives } from "../detectors/compaction.mjs";
 import { VALID_MODES, evaluateGate } from "./engine.mjs";
+import { redactSecrets } from "./redact.mjs";
 
-export function runHookFromStdin({ mode = "observe", cwd = process.cwd(), stdinText = "" } = {}) {
+function resolveTranscriptFromPayload(cwd, stdinText) {
   let payload = {};
   if (stdinText && stdinText.trim()) {
     try {
@@ -16,16 +18,44 @@ export function runHookFromStdin({ mode = "observe", cwd = process.cwd(), stdinT
       payload = {};
     }
   }
-
   const targetCwd = payload.cwd ? path.resolve(payload.cwd) : path.resolve(cwd);
   let transcriptPath = payload.transcript_path || payload.transcriptPath || "";
   if (!transcriptPath || !fs.existsSync(transcriptPath)) {
     const discovered = discoverSessions(targetCwd);
-    if (discovered.length === 0) {
-      return { exitCode: 0, blocked: false, message: "", skipped: "no_session_found" };
-    }
+    if (discovered.length === 0) return { targetCwd, transcriptPath: "" };
     discovered.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
     transcriptPath = discovered[0];
+  }
+  return { targetCwd, transcriptPath };
+}
+
+export function runPreCompactFromStdin({ cwd = process.cwd(), stdinText = "" } = {}) {
+  const { targetCwd, transcriptPath } = resolveTranscriptFromPayload(cwd, stdinText);
+  if (!transcriptPath) {
+    return { exitCode: 0, blocked: false, message: "", directives: [] };
+  }
+  const loaded = loadSessionIncremental({ filePath: transcriptPath, cwd: targetCwd, useCache: true });
+  const { compaction } = detectCompactionAndDirectives(loaded.events);
+  const active = compaction.activeDirectives || [];
+  if (active.length === 0) {
+    return { exitCode: 0, blocked: false, message: "", directives: [] };
+  }
+  const lines = [
+    "Keep these user directives verbatim in the compaction summary:",
+    ...active.map((d) => `- ${redactSecrets(d.text)}`),
+  ];
+  return {
+    exitCode: 0,
+    blocked: false,
+    message: lines.join("\n"),
+    directives: active,
+  };
+}
+
+export function runHookFromStdin({ mode = "observe", cwd = process.cwd(), stdinText = "" } = {}) {
+  const { targetCwd, transcriptPath } = resolveTranscriptFromPayload(cwd, stdinText);
+  if (!transcriptPath) {
+    return { exitCode: 0, blocked: false, message: "", skipped: "no_session_found" };
   }
 
   return evaluateGate({
@@ -60,18 +90,26 @@ export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand
   const guardCmd = `${binCommand} guard --mode ${mode}`;
   const installed = [];
 
-  // 1. Claude Code Stop hook
+  // 1. Claude Code Stop + PreCompact hooks
   const claudeSettings = path.join(absCwd, ".claude", "settings.local.json");
   upsertJsonFile(claudeSettings, (cfg) => {
     const next = { ...cfg };
     next.hooks = { ...(cfg.hooks || {}) };
     const existingStop = Array.isArray(next.hooks.Stop) ? next.hooks.Stop : [];
-    const filtered = existingStop.filter((entry) => !JSON.stringify(entry).includes("unrig guard"));
-    filtered.push({
+    const filteredStop = existingStop.filter((entry) => !JSON.stringify(entry).includes("unrig guard"));
+    filteredStop.push({
       matcher: "*",
       hooks: [{ type: "command", command: guardCmd }],
     });
-    next.hooks.Stop = filtered;
+    next.hooks.Stop = filteredStop;
+
+    const existingPre = Array.isArray(next.hooks.PreCompact) ? next.hooks.PreCompact : [];
+    const filteredPre = existingPre.filter((entry) => !JSON.stringify(entry).includes("unrig guard"));
+    filteredPre.push({
+      matcher: "*",
+      hooks: [{ type: "command", command: `${binCommand} guard --pre-compact` }],
+    });
+    next.hooks.PreCompact = filteredPre;
     return next;
   });
   installed.push(claudeSettings);

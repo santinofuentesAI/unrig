@@ -2,6 +2,7 @@
  * Claude Code JSONL transcript adapter.
  */
 
+import { makeCompactionEvent } from "../ir/schema.mjs";
 import {
   cleanRootPlaceholder,
   completeShellCall,
@@ -20,12 +21,19 @@ export function parseClaudeLine(rawLine, state, projectScripts = null) {
     return [];
   }
   if (!obj || typeof obj !== "object") return [];
-  if (obj.isCompactSummary || obj.isVisibleInTranscriptOnly) return [];
   if (!state.cwd && obj.cwd && obj.cwd !== "__ROOT__") {
     state.cwd = obj.cwd;
   }
 
   const ts = obj.timestamp || "";
+  if (obj.type === "system" && obj.subtype === "compact_boundary") {
+    return [makeCompactionEvent({ index: state.nextIndex++, ts, summaryText: "" })];
+  }
+  if (obj.isCompactSummary || obj.isVisibleInTranscriptOnly) {
+    const summaryText = typeof obj.message?.content === "string" ? obj.message.content : "";
+    return summaryText ? [makeCompactionEvent({ index: state.nextIndex++, ts, summaryText })] : [];
+  }
+
   const msg = obj.message;
   if (!msg || typeof msg !== "object") return [];
 
