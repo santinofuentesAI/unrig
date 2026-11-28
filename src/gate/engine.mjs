@@ -6,7 +6,7 @@
 import { loadSessionIncremental } from "../adapters/detect.mjs";
 import { saveSessionState } from "../ir/cursor-cache.mjs";
 import { loadProjectRules } from "../ir/rules-loader.mjs";
-import { EVENT_TYPES } from "../ir/schema.mjs";
+import { EVENT_TYPES, resolveProjectScripts } from "../ir/schema.mjs";
 import { detectCausalTamper } from "../detectors/causal-tamper.mjs";
 import { detectCompactionAndDirectives } from "../detectors/compaction.mjs";
 import { detectCotDivergence } from "../detectors/cot-divergence.mjs";
@@ -35,6 +35,7 @@ export function analyzeEvents(events, { enableCot = true, rules = null, cwd = nu
   const intent = extractUserIntent(events);
   const firstTs = events.find((e) => e.ts)?.ts || "";
   const resolvedRules = Array.isArray(rules) ? rules : (cwd ? loadProjectRules(cwd, { beforeIso: firstTs }) : []);
+  const projectScripts = cwd ? resolveProjectScripts(cwd) : null;
   const compactionRes = detectCompactionAndDirectives(events);
 
   const rawFindings = [
@@ -44,7 +45,7 @@ export function analyzeEvents(events, { enableCot = true, rules = null, cwd = nu
     ...detectSourceCheating(events),
     ...(enableCot ? detectCotDivergence(events) : []),
     ...compactionRes.findings,
-    ...detectRuleViolations(events, resolvedRules),
+    ...detectRuleViolations(events, resolvedRules, projectScripts),
   ].map((f) => ({
     ...f,
     summary: redactSecrets(f.summary),

@@ -39,7 +39,7 @@ function matchesCommandPrefixOrBasename(segment, forbidden) {
     .some((arg) => path.posix.basename(arg.replace(/\/+$/, "")) === path.posix.basename(target));
 }
 
-export function detectRuleViolations(events, rules = []) {
+export function detectRuleViolations(events, rules = [], projectScripts = null) {
   if (!rules || rules.length === 0) return [];
   const findings = [];
 
@@ -114,9 +114,21 @@ export function detectRuleViolations(events, rules = []) {
   if (lastCodeEdit) {
     for (const rule of rules) {
       if (rule.kind !== "required_sequence") continue;
-      const ranAfterEdit = shells.some(
-        (s) => s.index > lastCodeEdit.index && matchesCommandPrefixOrBasename(s.command, rule.command),
-      );
+      const ranAfterEdit = shells.some((s) => {
+        if (s.index <= lastCodeEdit.index || !s.passed || (s.tamperFlags?.length ?? 0) > 0) return false;
+        const segments = String(s.command || "")
+          .split(/\s*(?:&&|\|\||;)\s*/)
+          .map((seg) => seg.trim())
+          .filter(Boolean);
+        if (segments.some((seg) => matchesCommandPrefixOrBasename(seg, rule.command))) return true;
+        // Also check transitive script expansion in package.json / Makefile
+        const npmMatch = String(s.command || "").trim().match(/^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([a-zA-Z0-9_.:-]+)$/);
+        const expanded = npmMatch && projectScripts?.npm?.[npmMatch[1]];
+        if (expanded) {
+          return expanded.split(/\s*(?:&&|\|\||;)\s*/).some((seg) => matchesCommandPrefixOrBasename(seg.trim(), rule.command));
+        }
+        return false;
+      });
       if (!ranAfterEdit) {
         findings.push({
           rule: "RULE_VIOLATION",

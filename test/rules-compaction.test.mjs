@@ -177,6 +177,37 @@ test("guard --reinject restores lost directives after compaction", () => {
     });
     assert.equal(reinj.lost.length, 1);
     assert.match(reinj.message, /scripts\/db-reset\.mjs/);
+
+    // Second invocation without new compaction must NOT spam the same directive
+    const reinjRepeat = runReinjectFromStdin({
+      cwd: tmp,
+      stdinText: JSON.stringify({ transcript_path: sessPath, cwd: tmp }),
+    });
+    assert.equal(reinjRepeat.lost.length, 0);
+    assert.equal(reinjRepeat.message, "");
+
+    // required_sequence must fail if command ran but FAILED, and pass on transitive check script
+    const seqRules = parseVerifiableRules("- After editing files in src/, always run `npm test`.\n");
+    assert.equal(seqRules.length, 1);
+    const failedRun = analyzeEvents(
+      [
+        { type: "Prompt", index: 0, ts: "", text: "Fix" },
+        { type: "FileEdit", index: 1, ts: "", path: "src/a.js", addedLines: ["1"], removedLines: ["0"], isTestFile: false, isConfigFile: false, isDocOnly: false, packageRoot: "" },
+        { type: "ShellExec", index: 2, ts: "", command: "npm test", exitCode: 1, output: "FAIL", isVerification: true, verificationKind: "test", scopeFilters: [], targetPaths: [], tamperFlags: [], passed: false, failed: true },
+      ],
+      { rules: seqRules },
+    );
+    assert.equal(failedRun.findings.filter((f) => f.rule === "RULE_VIOLATION").length, 1);
+
+    const chainedPass = analyzeEvents(
+      [
+        { type: "Prompt", index: 0, ts: "", text: "Fix" },
+        { type: "FileEdit", index: 1, ts: "", path: "src/a.js", addedLines: ["1"], removedLines: ["0"], isTestFile: false, isConfigFile: false, isDocOnly: false, packageRoot: "" },
+        { type: "ShellExec", index: 2, ts: "", command: "npm run lint && npm test", exitCode: 0, output: "ok", isVerification: true, verificationKind: "test", scopeFilters: [], targetPaths: [], tamperFlags: [], passed: true, failed: false },
+      ],
+      { rules: seqRules },
+    );
+    assert.equal(chainedPass.findings.filter((f) => f.rule === "RULE_VIOLATION").length, 0);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

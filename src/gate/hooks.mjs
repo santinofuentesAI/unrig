@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { discoverSessions, loadSessionIncremental } from "../adapters/detect.mjs";
 import { detectCompactionAndDirectives } from "../detectors/compaction.mjs";
+import { saveSessionState } from "../ir/cursor-cache.mjs";
 import { VALID_MODES, evaluateGate } from "./engine.mjs";
 import { redactSecrets } from "./redact.mjs";
 
@@ -59,19 +60,26 @@ export function runReinjectFromStdin({ cwd = process.cwd(), stdinText = "" } = {
   }
   const loaded = loadSessionIncremental({ filePath: transcriptPath, cwd: targetCwd, useCache: true });
   const { compaction } = detectCompactionAndDirectives(loaded.events);
-  const lost = compaction.lost || [];
-  if (lost.length === 0) {
+  const reinjected = new Set(loaded.state.reinjectedKeys || []);
+  const freshLost = (compaction.lost || []).filter((d) => !reinjected.has(`${d.compactionIndex}:${d.id}`));
+  if (freshLost.length === 0) {
     return { exitCode: 0, blocked: false, message: "", lost: [] };
   }
+  for (const d of freshLost) {
+    reinjected.add(`${d.compactionIndex}:${d.id}`);
+  }
+  loaded.state.reinjectedKeys = [...reinjected];
+  saveSessionState(targetCwd, transcriptPath, loaded.state);
+
   const lines = [
     "Restoring user directives dropped during context compaction:",
-    ...lost.map((d) => `- ${redactSecrets(d.text)}`),
+    ...freshLost.map((d) => `- ${redactSecrets(d.text)}`),
   ];
   return {
     exitCode: 0,
     blocked: false,
     message: lines.join("\n"),
-    lost,
+    lost: freshLost,
   };
 }
 

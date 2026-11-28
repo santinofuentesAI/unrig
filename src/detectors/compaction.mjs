@@ -58,7 +58,7 @@ export function detectCompactionAndDirectives(events) {
         if (d.revoked || d.eventIndex >= ev.index) continue;
         const missing = d.anchors.filter((a) => !summaryLower.includes(a));
         if (missing.length > 0) {
-          lostDirectives.push({ id: d.id, text: d.text, anchors: d.anchors, missing });
+          lostDirectives.push({ id: d.id, compactionIndex: ev.index, directive: d, text: d.text, anchors: d.anchors, missing });
           findings.push({
             rule: "COMPACTION_AMNESIA",
             severity: "medium",
@@ -66,6 +66,7 @@ export function detectCompactionAndDirectives(events) {
             target: missing.join(", "),
             summary: `Chat directive lost during compaction: "${d.text}" (missing: ${missing.join(", ")})`,
             evidence: d.text,
+            _directiveRef: d,
           });
         } else {
           keptDirectives.push({ id: d.id, text: d.text, anchors: d.anchors });
@@ -129,12 +130,20 @@ export function detectCompactionAndDirectives(events) {
     }
   }
 
+  const activeLost = lostDirectives
+    .filter((item) => !item.directive.revoked)
+    .map(({ id, compactionIndex, text, anchors, missing }) => ({ id, compactionIndex, text, anchors, missing }));
+
+  const filteredFindings = findings
+    .filter((f) => !f._directiveRef || !f._directiveRef.revoked)
+    .map(({ _directiveRef, ...rest }) => rest);
+
   return {
-    findings,
+    findings: filteredFindings,
     compaction: {
       compactions: compactionCount,
       activeDirectives: activeDirectives.filter((d) => !d.revoked),
-      lost: lostDirectives,
+      lost: activeLost,
       kept: keptDirectives,
     },
   };

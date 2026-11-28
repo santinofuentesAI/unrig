@@ -276,11 +276,19 @@ function runBench(asJson) {
 
 function runReport(target, asJson) {
   const cwd = process.cwd();
-  const files = target
-    ? (fs.statSync(path.resolve(target)).isDirectory()
-      ? fs.readdirSync(path.resolve(target)).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(path.resolve(target), f))
-      : [path.resolve(target)])
-    : discoverSessions(cwd);
+  let files = [];
+  if (target) {
+    const resolved = path.resolve(target);
+    if (!fs.existsSync(resolved)) {
+      console.error(`Target not found: ${resolved}`);
+      return 1;
+    }
+    files = fs.statSync(resolved).isDirectory()
+      ? fs.readdirSync(resolved).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(resolved, f))
+      : [resolved];
+  } else {
+    files = discoverSessions(cwd);
+  }
 
   const byHarness = {};
   const byRule = {};
