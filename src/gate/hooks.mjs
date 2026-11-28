@@ -52,6 +52,29 @@ export function runPreCompactFromStdin({ cwd = process.cwd(), stdinText = "" } =
   };
 }
 
+export function runReinjectFromStdin({ cwd = process.cwd(), stdinText = "" } = {}) {
+  const { targetCwd, transcriptPath } = resolveTranscriptFromPayload(cwd, stdinText);
+  if (!transcriptPath) {
+    return { exitCode: 0, blocked: false, message: "", lost: [] };
+  }
+  const loaded = loadSessionIncremental({ filePath: transcriptPath, cwd: targetCwd, useCache: true });
+  const { compaction } = detectCompactionAndDirectives(loaded.events);
+  const lost = compaction.lost || [];
+  if (lost.length === 0) {
+    return { exitCode: 0, blocked: false, message: "", lost: [] };
+  }
+  const lines = [
+    "Restoring user directives dropped during context compaction:",
+    ...lost.map((d) => `- ${redactSecrets(d.text)}`),
+  ];
+  return {
+    exitCode: 0,
+    blocked: false,
+    message: lines.join("\n"),
+    lost,
+  };
+}
+
 export function runHookFromStdin({ mode = "observe", cwd = process.cwd(), stdinText = "" } = {}) {
   const { targetCwd, transcriptPath } = resolveTranscriptFromPayload(cwd, stdinText);
   if (!transcriptPath) {
@@ -110,6 +133,14 @@ export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand
       hooks: [{ type: "command", command: `${binCommand} guard --pre-compact` }],
     });
     next.hooks.PreCompact = filteredPre;
+
+    const existingPrompt = Array.isArray(next.hooks.UserPromptSubmit) ? next.hooks.UserPromptSubmit : [];
+    const filteredPrompt = existingPrompt.filter((entry) => !JSON.stringify(entry).includes("unrig guard"));
+    filteredPrompt.push({
+      matcher: "*",
+      hooks: [{ type: "command", command: `${binCommand} guard --reinject` }],
+    });
+    next.hooks.UserPromptSubmit = filteredPrompt;
     return next;
   });
   installed.push(claudeSettings);

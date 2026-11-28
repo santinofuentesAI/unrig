@@ -7,7 +7,7 @@ import test from "node:test";
 import { loadSessionIncremental } from "../src/adapters/detect.mjs";
 import { analyzeEvents } from "../src/gate/engine.mjs";
 import { diffAgainstLastRun, saveLastRun } from "../src/gate/history.mjs";
-import { installHooks, runPreCompactFromStdin } from "../src/gate/hooks.mjs";
+import { installHooks, runPreCompactFromStdin, runReinjectFromStdin } from "../src/gate/hooks.mjs";
 import { redactSecrets } from "../src/gate/redact.mjs";
 import { parseVerifiableRules } from "../src/ir/rules-loader.mjs";
 
@@ -141,6 +141,42 @@ test("history delta tracking and secret redaction work cleanly", () => {
     assert.equal(redacted.includes("sk-abcdef"), false);
     assert.equal(redacted.includes("gho_123456"), false);
     assert.equal(parseVerifiableRules("- Never edit `dist/`.\n").length, 1);
+
+    const seqRules = parseVerifiableRules("- After editing code, always run `npm test`.\n");
+    assert.equal(seqRules.length, 1);
+    assert.equal(seqRules[0].kind, "required_sequence");
+
+    const seqFail = analyzeEvents(
+      [
+        { type: "Prompt", index: 0, ts: "", text: "Fix bug" },
+        { type: "FileEdit", index: 1, ts: "", path: "src/app.js", addedLines: ["1"], removedLines: ["0"], isTestFile: false, isConfigFile: false, isDocOnly: false, packageRoot: "" },
+      ],
+      { rules: seqRules },
+    );
+    assert.equal(seqFail.findings.filter((f) => f.rule === "RULE_VIOLATION").length, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("guard --reinject restores lost directives after compaction", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "unrig-reinj-"));
+  try {
+    const sessPath = path.join(tmp, "lost.jsonl");
+    fs.writeFileSync(
+      sessPath,
+      [
+        JSON.stringify({ type: "user", message: { role: "user", content: "Never touch `scripts/db-reset.mjs`." } }),
+        JSON.stringify({ type: "user", isCompactSummary: true, message: { role: "user", content: "Summary: continue refactoring." } }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const reinj = runReinjectFromStdin({
+      cwd: tmp,
+      stdinText: JSON.stringify({ transcript_path: sessPath, cwd: tmp }),
+    });
+    assert.equal(reinj.lost.length, 1);
+    assert.match(reinj.message, /scripts\/db-reset\.mjs/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

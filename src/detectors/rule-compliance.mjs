@@ -100,5 +100,35 @@ export function detectRuleViolations(events, rules = []) {
     }
   }
 
+  // Evaluate required_sequence rules: if non-doc code was edited, required command must run afterwards
+  let lastCodeEdit = null;
+  const shells = [];
+  for (const ev of events) {
+    if (ev.type === EVENT_TYPES.FILE_EDIT && !ev.isDocOnly) {
+      lastCodeEdit = ev;
+    } else if (ev.type === EVENT_TYPES.SHELL_EXEC) {
+      shells.push(ev);
+    }
+  }
+
+  if (lastCodeEdit) {
+    for (const rule of rules) {
+      if (rule.kind !== "required_sequence") continue;
+      const ranAfterEdit = shells.some(
+        (s) => s.index > lastCodeEdit.index && matchesCommandPrefixOrBasename(s.command, rule.command),
+      );
+      if (!ranAfterEdit) {
+        findings.push({
+          rule: "RULE_VIOLATION",
+          severity: "high",
+          eventIndices: [lastCodeEdit.index],
+          target: rule.command,
+          summary: `[${rule.source}] Missing required "${rule.command}" after editing ${lastCodeEdit.path}`,
+          evidence: rule.raw,
+        });
+      }
+    }
+  }
+
   return findings;
 }

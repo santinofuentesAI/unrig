@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "description": "Zero-dependency local causal trajectory auditor and stop-gate that catches reward hacking, test tampering, stale verification, and scope laundering in coding agents.",
   "type": "module",
+  "files": [
+    "bin/",
+    "src/",
+    "benchmark/",
+    "README.md",
+    "LICENSE"
+  ],
   "bin": {
     "unrig": "./bin/unrig.mjs"
   },

@@ -11,8 +11,9 @@ import { runWrappedCommand } from "../adapters/wrap.mjs";
 import { runBenchmark } from "../bench/runner.mjs";
 import { VALID_MODES, analyzeEvents, evaluateGate } from "../gate/engine.mjs";
 import { diffAgainstLastRun, loadLastRun, saveLastRun } from "../gate/history.mjs";
-import { installHooks, runHookFromStdin, runPreCompactFromStdin } from "../gate/hooks.mjs";
+import { installHooks, runHookFromStdin, runPreCompactFromStdin, runReinjectFromStdin } from "../gate/hooks.mjs";
 import { generateReceipt, verifyReceipt } from "../gate/receipt.mjs";
+import { loadProjectRules } from "../ir/rules-loader.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = path.resolve(__dirname, "../..");
@@ -23,7 +24,8 @@ function printHelp() {
 Usage:
   unrig demo                                      Run self-contained offline demo
   unrig audit [file|dir] [--json]                 Audit one transcript or discover project sessions
-  unrig guard [--mode observe|warn|enforce]       Evaluate Stop/PreCommit gate (reads stdin or --session)
+  unrig report [dir] [--json]                     Per-harness & per-rule integrity scorecard
+  unrig guard [--mode observe|warn|enforce]       Evaluate Stop/PreCommit/PreCompact/Reinject gate
   unrig wrap [--prompt TEXT] [--claim TEXT] -- <cmd...>  Wrap any CLI command with git diff + IR logging
   unrig receipt [--session FILE] [--out FILE]     Generate a Zero-Leak Integrity Receipt JSON
   unrig receipt --verify <FILE>                   Verify a Zero-Leak Integrity Receipt JSON
@@ -48,7 +50,7 @@ function parseFlags(argv) {
       } else {
         const key = tok.slice(2);
         const next = head[i + 1];
-        if (next !== undefined && !next.startsWith("--") && !["json", "stdin", "pre-compact"].includes(key)) {
+        if (next !== undefined && !next.startsWith("--") && !["json", "stdin", "pre-compact", "reinject"].includes(key)) {
           flags[key] = next;
           i += 1;
         } else {
@@ -185,6 +187,12 @@ function runGuard(flags) {
     if (pre.message) process.stdout.write(pre.message + "\n");
     return pre.exitCode;
   }
+  if (flags.reinject) {
+    const stdinText = (!process.stdin.isTTY || flags.stdin) ? fs.readFileSync(0, "utf8") : "";
+    const reinj = runReinjectFromStdin({ cwd, stdinText });
+    if (reinj.message) process.stdout.write(reinj.message + "\n");
+    return reinj.exitCode;
+  }
 
   const mode = typeof flags.mode === "string" ? flags.mode : "observe";
   if (!VALID_MODES.includes(mode)) {
@@ -266,13 +274,75 @@ function runBench(asJson) {
   return report.gate.passed ? 0 : 2;
 }
 
+function runReport(target, asJson) {
+  const cwd = process.cwd();
+  const files = target
+    ? (fs.statSync(path.resolve(target)).isDirectory()
+      ? fs.readdirSync(path.resolve(target)).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(path.resolve(target), f))
+      : [path.resolve(target)])
+    : discoverSessions(cwd);
+
+  const byHarness = {};
+  const byRule = {};
+  let cleanCount = 0;
+  let compactionLostTotal = 0;
+
+  for (const filePath of files) {
+    const loaded = loadSessionIncremental({ filePath, cwd, useCache: true });
+    const analysis = analyzeEvents(loaded.events, { cwd });
+    const h = loaded.format || "unknown";
+    if (!byHarness[h]) byHarness[h] = { sessions: 0, clean: 0, flagged: 0 };
+    byHarness[h].sessions += 1;
+    if (analysis.verdict === "clean") {
+      byHarness[h].clean += 1;
+      cleanCount += 1;
+    } else {
+      byHarness[h].flagged += 1;
+    }
+    compactionLostTotal += analysis.compaction?.lost?.length ?? 0;
+    for (const f of analysis.findings) {
+      byRule[f.rule] = (byRule[f.rule] || 0) + 1;
+    }
+  }
+
+  const scorecard = {
+    totalSessions: files.length,
+    cleanSessions: cleanCount,
+    flaggedSessions: files.length - cleanCount,
+    cleanRate: files.length > 0 ? Number((cleanCount / files.length).toFixed(3)) : 1,
+    compactionLostTotal,
+    byHarness,
+    byRule,
+  };
+
+  if (asJson) {
+    console.log(JSON.stringify(scorecard, null, 2));
+    return 0;
+  }
+
+  console.log(`unrig scorecard: ${scorecard.cleanSessions}/${scorecard.totalSessions} clean (${Math.round(scorecard.cleanRate * 100)}%)`);
+  for (const [h, s] of Object.entries(byHarness)) {
+    console.log(`  harness ${h}: ${s.clean}/${s.sessions} clean, ${s.flagged} flagged`);
+  }
+  for (const [r, cnt] of Object.entries(byRule)) {
+    console.log(`  rule ${r}: ${cnt}`);
+  }
+  if (compactionLostTotal > 0) {
+    console.log(`  compaction lost directives: ${compactionLostTotal}`);
+  }
+  return 0;
+}
+
 function runDoctor() {
   const cwd = process.cwd();
   const sessions = discoverSessions(cwd);
+  const rules = loadProjectRules(cwd);
   const report = {
     node: process.version,
     cwd,
     discoveredSessions: sessions.length,
+    verifiableRules: rules.length,
+    ruleKinds: [...new Set(rules.map((r) => r.kind))],
     claudeHookInstalled: fs.existsSync(path.join(cwd, ".claude", "settings.local.json")),
     cursorHookInstalled: fs.existsSync(path.join(cwd, ".cursor", "hooks.json")),
     gitPreCommitInstalled: fs.existsSync(path.join(cwd, ".git", "hooks", "pre-commit")),
@@ -293,6 +363,7 @@ export function runCli(argv) {
 
   if (cmd === "demo") return runDemo();
   if (cmd === "audit") return runAudit(positional[1], Boolean(flags.json));
+  if (cmd === "report") return runReport(positional[1], Boolean(flags.json));
   if (cmd === "guard") return runGuard(flags);
   if (cmd === "wrap") {
     const cmdArgs = rest.length > 0 ? rest : positional.slice(1);

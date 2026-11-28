@@ -14,6 +14,7 @@ const RULE_FILES = ["AGENTS.md", "CLAUDE.md"];
 const FORBIDDEN_PATH_LINE_RE = /\b(?:never|don['’]?t|do\s+not|nunca|no)\s+(?:edit|touch|modify|change|edites|toques|modifiques)\s+`([^`]+)`/i;
 const PREFERRED_CMD_LINE_RE = /\b(?:use|usar|prefer|preferir)\s+`([^`]+)`\s+(?:instead\s+of|rather\s+than|en\s+vez\s+de|en\s+lugar\s+de)\s+`([^`]+)`/i;
 const FORBIDDEN_CMD_LINE_RE = /\b(?:never|don['’]?t|do\s+not|nunca|no)\s+(?:run|execute|use|corras|ejecutes|uses)\s+`([^`]+)`/i;
+const REQUIRED_SEQ_LINE_RE = /\b(?:after\s+editing(?:\s+\w+)*|tras\s+editar(?:\s+\w+)*|despu[eé]s\s+de\s+editar(?:\s+\w+)*)[,:]?\s+(?:always\s+)?(?:run|execute|corre|corr[eé]|ejecuta)\s+`([^`]+)`/i;
 
 function readRuleFileAtTime(cwd, relPath, beforeIso) {
   if (beforeIso) {
@@ -80,6 +81,18 @@ export function parseVerifiableRules(text, source = "AGENTS.md") {
         kind: "forbidden_command",
         source: loc,
         command: forbCmd[1].trim(),
+        raw: line,
+      });
+      return;
+    }
+
+    const reqSeq = line.match(REQUIRED_SEQ_LINE_RE);
+    if (reqSeq) {
+      rules.push({
+        id: `required_sequence:${loc}`,
+        kind: "required_sequence",
+        source: loc,
+        command: reqSeq[1].trim(),
         raw: line,
       });
     }
