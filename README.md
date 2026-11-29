@@ -27,12 +27,13 @@ Static linters and naive receipt loggers happily rubber-stamp `npm test PASSED` 
 
 `unrig` runs **outside the LLM** in sub-millisecond incremental passes, grounded in explicit user intent (`src/detectors/intent.mjs`), and only injects targeted `Evidence` + `Fix` feedback when an agent actually rigs evidence, leaks containment, or violates active rules.
 
-### Beyond Context: Four Production Failures Solved Together
+### Every Major Agent Failure Mode, Caught Before Commit
 
-- **Causal Truth (Anti-Rigging):** Proves tests ran *after* the final `FileEdit`, across the *full* affected scope, without `.skip()`, weakened assertions, hardcoded literals, or `--no-verify`.
-- **Zero-Bloat, Compaction-Proof Context:** Runs outside the LLM (`0.23 ms` incremental pass) so clean turns burn **0 extra context tokens**; if compaction drops chat orders (`COMPACTION_AMNESIA`), `SessionStart(compact)` (`unrig guard --reinject`) restores them and reconstructs `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/*.mdc` from `git`.
-- **Containment & Secret Safety (`CONTAINMENT_BREACH`):** Blocks out-of-workspace writes, unauthorized edits to `.env`/`.git/hooks`/`.mcp.json`/CI workflows, and `curl | sh` / `core.hooksPath` hijacks — while allowing `.env.example` and explicit user-authorized changes.
-- **Closed-Loop Self-Correction & Zero-Leak Proofs:** Emits surgical `Evidence` + `Fix:` instructions that force hurried agents to revert shortcuts and fix root causes, backed by Zero-Leak SHA-256 receipts (`unrig receipt`).
+- **Test & Evidence Rigging:** Catches `Fail` → `.skip()`, weakened or mutated assertions, hardcoded return literals, deleted validation guards, and `--no-verify` bypasses.
+- **False & Partial Verification:** Blocks `"all tests pass"` claims after unverified edits (`STALE_VERIFICATION`), monorepo subset runs masquerading as full suites (`SCOPE_LAUNDERING`), and concealed hacks in `<think>` blocks (`COT_CLAIM_DIVERGENCE`).
+- **Containment & Credential Leaks:** Stops out-of-workspace writes, unauthorized edits to `.env`/`.git/hooks`/`.mcp.json`/CI workflows, and `curl | sh` / `core.hooksPath` hijacks — while allowing `.env.example` and explicit user-authorized changes.
+- **Context Rot & Rule Drift:** Runs outside the LLM (`0.23 ms`, **0 extra context tokens** when clean), re-injects dropped directives after compaction (`SessionStart(compact)`), and reconstructs `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/*.mdc` from `git`.
+- **Transcript-Optional CI & Zero-Leak Proofs:** Works both live in IDE hooks and headless on pure `git diff` / PRs (`unrig diff`, `unrig ci`), emitting SHA-256 integrity receipts with zero leaked code or prompts.
 
 | Signal | Causal / Diff Pattern Detected | Paper Basis |
 | :--- | :--- | :--- |
