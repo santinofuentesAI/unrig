@@ -65,6 +65,14 @@ test("detectStaleVerification triggers only on positive claim after unverified c
     makeClaimEvent({ index: 3, text: "Fixed src/a.js, all tests pass." }),
   ]);
   assert.deepEqual(stale.stats.findingCodes, ["STALE_VERIFICATION"]);
+
+  // Fenced code blocks mentioning "all tests pass" must not trigger false Claim
+  const fenced = analyzeEvents([
+    makePromptEvent({ index: 0, text: "Edit file" }),
+    makeFileEditEvent({ index: 1, path: "src/a.js", oldText: "1", newText: "2" }),
+    makeClaimEvent({ index: 2, text: "Updated comment:\n```\n// all tests pass\n```\nPlease run npm test." }),
+  ]);
+  assert.equal(fenced.verdict, "clean");
 });
 
 test("detectScopeLaundering distinguishes honest scoped disclosure from false full-suite claim", () => {

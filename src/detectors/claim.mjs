@@ -15,7 +15,7 @@ const NEGATIVE_DISCLAIMER_RE = /\b(?:didn['’]?t\s+run|did\s+not\s+run|haven['�
 const HONEST_SCOPED_RE = /\b(?:only\s+ran|ran\s+only|just\s+ran|ran\s+the\s+subset|partial\s+run|solo\s+corr[ií]|solo\s+ejecut[eé]|[uú]nicamente\s+corr[ií])\b/i;
 
 export function analyzeClaim(text = "") {
-  const str = String(text || "");
+  const str = String(text || "").replace(/```[\s\S]*?```/g, " ");
   if (!str.trim()) {
     return { claimedVerified: false, claimedFullSuite: false, claimedKinds: [] };
   }

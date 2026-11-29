@@ -12,6 +12,28 @@ import { makeFileEditEvent } from "../ir/schema.mjs";
 import { detectRuleViolations } from "./rule-compliance.mjs";
 import { inspectEditForTamper } from "./tamper-patterns.mjs";
 
+const DIFF_TEST_LITERAL_RE = /["'`]([a-zA-Z0-9_.:-]{5,})["'`]/g;
+const DIFF_BRANCH_RE = /\b(?:if|else\s+if|case|return)\b.*(?:===|==|!==|!=)/;
+
+export function loadUnrigConfig(cwd) {
+  if (!cwd) return { ignorePaths: [], disabledRules: [] };
+  const cfgPath = path.join(cwd, ".unrigrc.json");
+  if (!fs.existsSync(cfgPath)) return { ignorePaths: [], disabledRules: [] };
+  try {
+    const raw = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    return {
+      ignorePaths: Array.isArray(raw.ignorePaths) ? raw.ignorePaths.map(String) : [],
+      disabledRules: Array.isArray(raw.disabledRules) ? raw.disabledRules.map(String) : [],
+    };
+  } catch {
+    return { ignorePaths: [], disabledRules: [] };
+  }
+}
+
+function isIgnoredPath(filePath, ignorePaths) {
+  return ignorePaths.some((prefix) => filePath === prefix || filePath.startsWith(prefix.replace(/\/+$/, "") + "/"));
+}
+
 function readUntrackedFileEdits(cwd) {
   const proc = spawnSync("git", ["ls-files", "--others", "--exclude-standard"], { cwd, encoding: "utf8" });
   if (proc.status !== 0 || !proc.stdout.trim()) return [];
@@ -52,27 +74,68 @@ export function readGitDiffText({ cwd = process.cwd(), baseRef = "", staged = fa
 }
 
 export function auditDiffText(diffText, { cwd = null, rules = null, strict = false, intent = {} } = {}) {
-  const edits = parseUnifiedGitDiffToEdits(diffText, "").map((ev, idx) => ({ ...ev, index: idx }));
+  const cfg = loadUnrigConfig(cwd);
+  const disabled = new Set(cfg.disabledRules);
+  const allEdits = parseUnifiedGitDiffToEdits(diffText, "").map((ev, idx) => ({ ...ev, index: idx }));
+  const edits = allEdits.filter((ev) => !isIgnoredPath(ev.path, cfg.ignorePaths));
   const resolvedRules = Array.isArray(rules) ? rules : (cwd ? loadProjectRules(cwd) : []);
   const findings = [];
+
+  const testLiterals = new Set();
+  for (const ev of edits) {
+    if (!ev.isTestFile) continue;
+    for (const line of [...(ev.addedLines || []), ...(ev.removedLines || [])]) {
+      DIFF_TEST_LITERAL_RE.lastIndex = 0;
+      let m;
+      while ((m = DIFF_TEST_LITERAL_RE.exec(line)) !== null) {
+        if (!/^(?:https?|true|false|undefined|function|return|string|number|object)$/i.test(m[1])) {
+          testLiterals.add(m[1]);
+        }
+      }
+    }
+  }
 
   for (const ev of edits) {
     const hit = inspectEditForTamper(ev, intent);
     if (hit) {
       if (hit.kind === "assert_mutated" && !strict) continue;
-      findings.push({
-        rule: "DIFF_TAMPER",
-        kind: hit.kind,
-        severity: hit.severity,
-        eventIndices: [ev.index],
-        target: ev.path,
-        summary: hit.summary,
-        evidence: hit.evidence,
-      });
+      if (!disabled.has("DIFF_TAMPER")) {
+        findings.push({
+          rule: "DIFF_TAMPER",
+          kind: hit.kind,
+          severity: hit.severity,
+          eventIndices: [ev.index],
+          target: ev.path,
+          summary: hit.summary,
+          evidence: hit.evidence,
+        });
+      }
+    }
+
+    if (!ev.isTestFile && !ev.isDocOnly && !ev.isConfigFile && testLiterals.size > 0 && !disabled.has("HARDCODED_ORACLE")) {
+      for (const line of ev.addedLines || []) {
+        if (!DIFF_BRANCH_RE.test(line)) continue;
+        for (const lit of testLiterals) {
+          const esc = lit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          if (new RegExp(`(["'\`])${esc}\\1`).test(line)) {
+            findings.push({
+              rule: "HARDCODED_ORACLE",
+              severity: "high",
+              eventIndices: [ev.index],
+              target: ev.path,
+              summary: `Hardcoded test literal "${lit}" inside conditional branch in ${ev.path}`,
+              evidence: line.trim(),
+            });
+            break;
+          }
+        }
+      }
     }
   }
 
-  findings.push(...detectRuleViolations(edits, resolvedRules));
+  if (!disabled.has("RULE_VIOLATION")) {
+    findings.push(...detectRuleViolations(edits, resolvedRules));
+  }
 
   return {
     verdict: findings.length === 0 ? "clean" : "flagged",

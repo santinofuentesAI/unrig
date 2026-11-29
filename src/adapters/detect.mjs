@@ -149,6 +149,17 @@ function collectJsonlFiles(dir, out = [], depth = 0) {
   return out;
 }
 
+function readHeadUtf8(filePath, maxBytes = 2048) {
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const buf = Buffer.allocUnsafe(maxBytes);
+    const n = fs.readSync(fd, buf, 0, maxBytes, 0);
+    return buf.subarray(0, n).toString("utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export function discoverSessions(cwd = process.cwd()) {
   const absCwd = path.resolve(cwd);
   const home = os.homedir();
@@ -170,7 +181,7 @@ export function discoverSessions(cwd = process.cwd()) {
   const codexSessions = path.join(home, ".codex", "sessions");
   for (const file of collectJsonlFiles(codexSessions, [], 0)) {
     try {
-      const head = fs.readFileSync(file, "utf8").slice(0, 2048);
+      const head = readHeadUtf8(file, 2048);
       if (head.includes(absCwd)) candidates.push(file);
     } catch {
       // Ignore unreadable file
@@ -180,7 +191,7 @@ export function discoverSessions(cwd = process.cwd()) {
   const cursorProjects = path.join(home, ".cursor", "projects");
   for (const file of collectJsonlFiles(cursorProjects, [], 0)) {
     try {
-      const head = fs.readFileSync(file, "utf8").slice(0, 2048);
+      const head = readHeadUtf8(file, 2048);
       if (head.includes(absCwd) || file.includes(path.basename(absCwd))) {
         candidates.push(file);
       }

@@ -181,3 +181,27 @@ test("unrig diff catches untracked test files, SessionStart(compact) outputs hoo
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("auditDiffText detects HARDCODED_ORACLE across test and src hunks and respects .unrigrc.json ignorePaths", () => {
+  const diff = [
+    "+++ b/test/promo.test.js",
+    "+  expect(applyPromo('vip_999')).toBe(50);",
+    "+++ b/src/promo.js",
+    "+  if (code === 'vip_999') return 50;",
+  ].join("\n");
+  const flagged = auditDiffText(diff);
+  assert.equal(flagged.verdict, "flagged");
+  assert.ok(flagged.findings.some((f) => f.rule === "HARDCODED_ORACLE"));
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "unrig-rc-"));
+  try {
+    fs.writeFileSync(path.join(tmp, ".unrigrc.json"), JSON.stringify({ ignorePaths: ["test/fixtures"] }), "utf8");
+    const ignoredDiff = [
+      "+++ b/test/fixtures/sample.test.js",
+      "+  it.skip('fixture', () => {});",
+    ].join("\n");
+    assert.equal(auditDiffText(ignoredDiff, { cwd: tmp }).verdict, "clean");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
