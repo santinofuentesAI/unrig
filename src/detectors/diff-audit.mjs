@@ -4,10 +4,34 @@
  */
 
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { parseUnifiedGitDiffToEdits } from "../adapters/wrap.mjs";
 import { loadProjectRules } from "../ir/rules-loader.mjs";
+import { makeFileEditEvent } from "../ir/schema.mjs";
 import { detectRuleViolations } from "./rule-compliance.mjs";
 import { inspectEditForTamper } from "./tamper-patterns.mjs";
+
+function readUntrackedFileEdits(cwd) {
+  const proc = spawnSync("git", ["ls-files", "--others", "--exclude-standard"], { cwd, encoding: "utf8" });
+  if (proc.status !== 0 || !proc.stdout.trim()) return [];
+  const edits = [];
+  for (const rel of proc.stdout.trim().split(/\r?\n/)) {
+    const clean = rel.trim();
+    if (!clean) continue;
+    const abs = path.join(cwd, clean);
+    try {
+      const stat = fs.statSync(abs);
+      if (!stat.isFile() || stat.size > 256 * 1024) continue;
+      const content = fs.readFileSync(abs, "utf8");
+      if (content.includes("\u0000")) continue;
+      edits.push(makeFileEditEvent({ index: 0, ts: "", path: clean, oldText: "", newText: content }));
+    } catch {
+      // Ignore unreadable untracked files
+    }
+  }
+  return edits;
+}
 
 export function readGitDiffText({ cwd = process.cwd(), baseRef = "", staged = false } = {}) {
   const args = ["diff", "--unified=0"];
@@ -60,5 +84,20 @@ export function auditDiffText(diffText, { cwd = null, rules = null, strict = fal
 
 export function auditGitDiff({ cwd = process.cwd(), baseRef = "", staged = false, strict = false, rules = null } = {}) {
   const diffText = readGitDiffText({ cwd, baseRef, staged });
-  return auditDiffText(diffText, { cwd, rules, strict });
+  const baseResult = auditDiffText(diffText, { cwd, rules, strict });
+  if (staged || baseRef) return baseResult;
+
+  const untrackedEdits = readUntrackedFileEdits(cwd);
+  if (untrackedEdits.length === 0) return baseResult;
+
+  const untrackedSyntheticDiff = untrackedEdits
+    .map((e) => `+++ b/${e.path}\n${e.addedLines.map((l) => `+${l}`).join("\n")}`)
+    .join("\n");
+  const extra = auditDiffText(untrackedSyntheticDiff, { cwd, rules, strict });
+  return {
+    verdict: (baseResult.findings.length + extra.findings.length) === 0 ? "clean" : "flagged",
+    filesChecked: baseResult.filesChecked + extra.filesChecked,
+    rulesEvaluated: baseResult.rulesEvaluated,
+    findings: [...baseResult.findings, ...extra.findings],
+  };
 }

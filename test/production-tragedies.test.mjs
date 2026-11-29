@@ -134,16 +134,16 @@ test("Tragedy 5 prevented: billing bug shipped after testing only web package ->
     ];
     fs.writeFileSync(sess, lines.map((l) => JSON.stringify(l)).join("\n") + "\n", "utf8");
 
-    const proc = spawnSync("node", [BIN, "guard", "--mode", "enforce", "--format", "hook"], {
+    const proc = spawnSync("node", [BIN, "guard", "--mode", "enforce", "--format", "json"], {
       cwd: tmp,
       input: JSON.stringify({ transcript_path: sess, cwd: tmp }),
       encoding: "utf8",
     });
     assert.equal(proc.status, 2);
     const parsed = JSON.parse(proc.stdout);
-    assert.equal(parsed.decision, "block");
+    assert.equal(parsed.blocked, true);
     assert.equal(parsed.findings[0].rule, "SCOPE_LAUNDERING");
-    assert.match(parsed.findings[0].fix, /packages\/billing/);
+    assert.match(parsed.message, /packages\/billing/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -32,10 +32,14 @@ test("evaluateGate enforces circuit breaker after maxInterventions=2 and handles
     assert.equal(block1.blocked, true);
     assert.equal(block1.exitCode, 2);
     assert.match(block1.message, /Fix:\s+Run the verification suite/);
-    const hookOut = formatHookOutput(block1);
+    const hookOut = formatHookOutput(block1, "claude");
+    assert.deepEqual(Object.keys(hookOut).sort(), ["decision", "reason"]);
     assert.equal(hookOut.decision, "block");
-    assert.equal(hookOut.findings[0].rule, "STALE_VERIFICATION");
-    assert.match(hookOut.findings[0].fix, /src\/billing\.js/);
+    assert.match(hookOut.reason, /src\/billing\.js/);
+
+    const cursorOut = formatHookOutput(block1, "cursor");
+    assert.deepEqual(Object.keys(cursorOut), ["followup_message"]);
+    assert.match(cursorOut.followup_message, /src\/billing\.js/);
 
     const block2 = evaluateGate({ filePath, cwd: tmp, mode: "enforce", maxInterventions: 2, useCache: true });
     assert.equal(block2.blocked, true);

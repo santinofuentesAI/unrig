@@ -316,16 +316,27 @@ test("20. CLI E2E: unrig guard --mode enforce --format hook reads stdin JSON and
       "utf8",
     );
 
-    const proc = spawnSync("node", [BIN, "guard", "--mode", "enforce", "--format", "hook"], {
+    const proc = spawnSync("node", [BIN, "guard", "--mode", "enforce", "--format", "claude"], {
       cwd: tmp,
       input: JSON.stringify({ transcript_path: sessPath, cwd: tmp }),
       encoding: "utf8",
     });
-    assert.equal(proc.status, 2);
+    assert.equal(proc.status, 0);
     const out = JSON.parse(proc.stdout);
+    assert.deepEqual(Object.keys(out).sort(), ["decision", "reason"]);
     assert.equal(out.decision, "block");
-    assert.equal(out.findings[0].rule, "STALE_VERIFICATION");
-    assert.match(out.findings[0].fix, /src\/app\.js/);
+    assert.match(out.reason, /STALE_VERIFICATION/);
+    assert.match(out.reason, /src\/app\.js/);
+
+    // stop_hook_active=true prevents infinite hook loop
+    const loopProc = spawnSync("node", [BIN, "guard", "--mode", "enforce", "--format", "claude"], {
+      cwd: tmp,
+      input: JSON.stringify({ transcript_path: sessPath, cwd: tmp, stop_hook_active: true }),
+      encoding: "utf8",
+    });
+    assert.equal(loopProc.status, 0);
+    const loopOut = JSON.parse(loopProc.stdout);
+    assert.equal(loopOut.decision, undefined);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

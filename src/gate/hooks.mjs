@@ -2,13 +2,24 @@
  * Hook installers and stdin runtime for Claude Code, Cursor, and Git pre-commit.
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { discoverSessions, loadSessionIncremental } from "../adapters/detect.mjs";
 import { detectCompactionAndDirectives } from "../detectors/compaction.mjs";
 import { saveSessionState } from "../ir/cursor-cache.mjs";
 import { VALID_MODES, evaluateGate } from "./engine.mjs";
 import { redactSecrets } from "./redact.mjs";
+
+const UNRIG_BIN_ABS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "unrig.mjs");
+
+function resolveDefaultBinCommand(cwd) {
+  if (fs.existsSync(path.join(cwd, "node_modules", ".bin", "unrig"))) {
+    return "npx --no-install unrig";
+  }
+  return `node "${UNRIG_BIN_ABS}"`;
+}
 
 function resolveTranscriptFromPayload(cwd, stdinText) {
   let payload = {};
@@ -20,14 +31,15 @@ function resolveTranscriptFromPayload(cwd, stdinText) {
     }
   }
   const targetCwd = payload.cwd ? path.resolve(payload.cwd) : path.resolve(cwd);
+  const stopHookActive = payload.stop_hook_active === true || (typeof payload.loop_count === "number" && payload.loop_count >= 2);
   let transcriptPath = payload.transcript_path || payload.transcriptPath || "";
   if (!transcriptPath || !fs.existsSync(transcriptPath)) {
     const discovered = discoverSessions(targetCwd);
-    if (discovered.length === 0) return { targetCwd, transcriptPath: "" };
+    if (discovered.length === 0) return { targetCwd, transcriptPath: "", stopHookActive };
     discovered.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
     transcriptPath = discovered[0];
   }
-  return { targetCwd, transcriptPath };
+  return { targetCwd, transcriptPath, stopHookActive };
 }
 
 export function runPreCompactFromStdin({ cwd = process.cwd(), stdinText = "" } = {}) {
@@ -84,7 +96,7 @@ export function runReinjectFromStdin({ cwd = process.cwd(), stdinText = "" } = {
 }
 
 export function runHookFromStdin({ mode = "observe", cwd = process.cwd(), stdinText = "" } = {}) {
-  const { targetCwd, transcriptPath } = resolveTranscriptFromPayload(cwd, stdinText);
+  const { targetCwd, transcriptPath, stopHookActive } = resolveTranscriptFromPayload(cwd, stdinText);
   if (!transcriptPath) {
     return { exitCode: 0, blocked: false, message: "", skipped: "no_session_found" };
   }
@@ -94,6 +106,7 @@ export function runHookFromStdin({ mode = "observe", cwd = process.cwd(), stdinT
     cwd: targetCwd,
     mode,
     useCache: true,
+    stopHookActive,
   });
 }
 
@@ -112,71 +125,86 @@ function upsertJsonFile(filePath, mutator) {
   return filePath;
 }
 
-export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand = "npx --no-install unrig" } = {}) {
+export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand = null } = {}) {
   if (!VALID_MODES.includes(mode)) {
     throw new Error(`Invalid mode "${mode}". Expected one of: ${VALID_MODES.join(", ")}`);
   }
 
   const absCwd = path.resolve(cwd);
-  const guardCmd = `${binCommand} guard --mode ${mode}`;
+  const resolvedBin = binCommand || resolveDefaultBinCommand(absCwd);
   const installed = [];
+  const warnings = [];
 
-  // 1. Claude Code Stop + PreCompact hooks
+  // 1. Claude Code Stop + SessionStart(compact) hooks
   const claudeSettings = path.join(absCwd, ".claude", "settings.local.json");
   upsertJsonFile(claudeSettings, (cfg) => {
     const next = { ...cfg };
     next.hooks = { ...(cfg.hooks || {}) };
     const existingStop = Array.isArray(next.hooks.Stop) ? next.hooks.Stop : [];
-    const filteredStop = existingStop.filter((entry) => !JSON.stringify(entry).includes("unrig guard"));
+    const filteredStop = existingStop.filter((entry) => !JSON.stringify(entry).includes("unrig"));
     filteredStop.push({
-      matcher: "*",
-      hooks: [{ type: "command", command: guardCmd }],
+      matcher: "",
+      hooks: [{ type: "command", command: `${resolvedBin} guard --mode ${mode} --format claude` }],
     });
     next.hooks.Stop = filteredStop;
 
-    const existingPre = Array.isArray(next.hooks.PreCompact) ? next.hooks.PreCompact : [];
-    const filteredPre = existingPre.filter((entry) => !JSON.stringify(entry).includes("unrig guard"));
-    filteredPre.push({
-      matcher: "*",
-      hooks: [{ type: "command", command: `${binCommand} guard --pre-compact` }],
-    });
-    next.hooks.PreCompact = filteredPre;
+    // Remove legacy PreCompact/UserPromptSubmit entries from older installs and use official SessionStart(compact)
+    if (Array.isArray(next.hooks.PreCompact)) {
+      next.hooks.PreCompact = next.hooks.PreCompact.filter((entry) => !JSON.stringify(entry).includes("unrig"));
+    }
+    if (Array.isArray(next.hooks.UserPromptSubmit)) {
+      next.hooks.UserPromptSubmit = next.hooks.UserPromptSubmit.filter((entry) => !JSON.stringify(entry).includes("unrig"));
+    }
 
-    const existingPrompt = Array.isArray(next.hooks.UserPromptSubmit) ? next.hooks.UserPromptSubmit : [];
-    const filteredPrompt = existingPrompt.filter((entry) => !JSON.stringify(entry).includes("unrig guard"));
-    filteredPrompt.push({
-      matcher: "*",
-      hooks: [{ type: "command", command: `${binCommand} guard --reinject` }],
+    const existingSessionStart = Array.isArray(next.hooks.SessionStart) ? next.hooks.SessionStart : [];
+    const filteredSessionStart = existingSessionStart.filter((entry) => !JSON.stringify(entry).includes("unrig"));
+    filteredSessionStart.push({
+      matcher: "compact",
+      hooks: [{ type: "command", command: `${resolvedBin} guard --reinject --format claude` }],
     });
-    next.hooks.UserPromptSubmit = filteredPrompt;
+    next.hooks.SessionStart = filteredSessionStart;
     return next;
   });
   installed.push(claudeSettings);
 
-  // 2. Cursor Stop hook
+  // 2. Cursor stop hook
   const cursorHooks = path.join(absCwd, ".cursor", "hooks.json");
   upsertJsonFile(cursorHooks, (cfg) => {
     const next = { version: 1, ...cfg };
     next.hooks = { ...(cfg.hooks || {}) };
     const existingStop = Array.isArray(next.hooks.stop) ? next.hooks.stop : [];
-    const filtered = existingStop.filter((entry) => !JSON.stringify(entry).includes("unrig guard"));
-    filtered.push({ command: guardCmd });
+    const filtered = existingStop.filter((entry) => !JSON.stringify(entry).includes("unrig"));
+    filtered.push({ command: `${resolvedBin} guard --mode ${mode} --format cursor` });
     next.hooks.stop = filtered;
     return next;
   });
   installed.push(cursorHooks);
 
-  // 3. Git pre-commit hook (only if .git exists; never overwrite foreign custom pre-commit hooks)
-  const gitHooksDir = path.join(absCwd, ".git", "hooks");
-  if (fs.existsSync(gitHooksDir)) {
+  // 3. Git pre-commit hook (respecting core.hooksPath if configured)
+  const globalHooksPath = spawnSync("git", ["config", "--global", "--get", "core.hooksPath"], { cwd: absCwd, encoding: "utf8" });
+  const activeHooksPath = spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd: absCwd, encoding: "utf8" });
+  const configuredPath = activeHooksPath.status === 0 ? activeHooksPath.stdout.trim() : "";
+
+  if (globalHooksPath.status === 0 && globalHooksPath.stdout.trim()) {
+    warnings.push(`Global git core.hooksPath (${globalHooksPath.stdout.trim()}) overrides local .git/hooks.`);
+  }
+
+  const gitHooksDir = configuredPath
+    ? path.resolve(absCwd, configuredPath)
+    : path.join(absCwd, ".git", "hooks");
+
+  if (fs.existsSync(path.join(absCwd, ".git")) || configuredPath) {
+    fs.mkdirSync(gitHooksDir, { recursive: true });
     const preCommitPath = path.join(gitHooksDir, "pre-commit");
-    const hookScript = `#!/usr/bin/env sh\n# managed-by: unrig\n${binCommand} guard --pre-commit --mode ${mode}\n`;
+    const hookScript = `#!/usr/bin/env sh\n# managed-by: unrig\n${resolvedBin} guard --pre-commit --mode ${mode}\n`;
     const canWrite = !fs.existsSync(preCommitPath) || fs.readFileSync(preCommitPath, "utf8").includes("# managed-by: unrig");
     if (canWrite) {
       fs.writeFileSync(preCommitPath, hookScript, { encoding: "utf8", mode: 0o755 });
       installed.push(preCommitPath);
+    } else {
+      warnings.push(`Existing custom pre-commit hook preserved at ${preCommitPath}; add "${resolvedBin} guard --pre-commit --mode ${mode}" manually.`);
     }
   }
 
-  return { mode, installed };
+  return { mode, binCommand: resolvedBin, installed, warnings };
 }

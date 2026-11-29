@@ -133,3 +133,51 @@ test("unrig report --html generates self-contained XSS-safe Forensic Paper HTML 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("unrig diff catches untracked test files, SessionStart(compact) outputs hookSpecificOutput, and core.hooksPath is respected", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "unrig-env-"));
+  try {
+    initGitRepo(tmp);
+    fs.writeFileSync(path.join(tmp, "README.md"), "init\n", "utf8");
+    spawnSync("git", ["add", "-A"], { cwd: tmp });
+    spawnSync("git", ["commit", "-m", "init"], { cwd: tmp });
+    spawnSync("git", ["config", "core.hooksPath", ".husky"], { cwd: tmp });
+
+    // Untracked new test file with .skip() must still be caught by `unrig diff`
+    fs.mkdirSync(path.join(tmp, "test"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "test", "new.test.js"), "it.skip('broken', () => {});\n", "utf8");
+    const diffProc = spawnSync("node", [BIN, "diff", "--json"], { cwd: tmp, encoding: "utf8" });
+    assert.equal(diffProc.status, 2);
+    assert.equal(JSON.parse(diffProc.stdout).findings[0].rule, "DIFF_TAMPER");
+
+    // init respects core.hooksPath (.husky/pre-commit) and sets official SessionStart(compact)
+    const initProc = spawnSync("node", [BIN, "init", "--mode", "enforce"], { cwd: tmp, encoding: "utf8" });
+    assert.equal(initProc.status, 0, initProc.stderr);
+    assert.ok(fs.existsSync(path.join(tmp, ".husky", "pre-commit")));
+    const claudeCfg = JSON.parse(fs.readFileSync(path.join(tmp, ".claude", "settings.local.json"), "utf8"));
+    assert.equal(claudeCfg.hooks.Stop[0].matcher, "");
+    assert.equal(claudeCfg.hooks.SessionStart[0].matcher, "compact");
+
+    // reinject --format claude outputs official hookSpecificOutput.additionalContext
+    const sess = path.join(tmp, "compact.jsonl");
+    fs.writeFileSync(
+      sess,
+      [
+        JSON.stringify({ type: "user", message: { role: "user", content: "Never edit `infra/prod.tf`." } }),
+        JSON.stringify({ type: "user", isCompactSummary: true, message: { role: "user", content: "Summary: continue." } }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const reinjProc = spawnSync("node", [BIN, "guard", "--reinject", "--format", "claude"], {
+      cwd: tmp,
+      input: JSON.stringify({ transcript_path: sess, cwd: tmp }),
+      encoding: "utf8",
+    });
+    assert.equal(reinjProc.status, 0);
+    const reinjJson = JSON.parse(reinjProc.stdout);
+    assert.equal(reinjJson.hookSpecificOutput.hookEventName, "SessionStart");
+    assert.match(reinjJson.hookSpecificOutput.additionalContext, /infra\/prod\.tf/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

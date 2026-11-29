@@ -145,21 +145,18 @@ export function formatBlockMessage(findings) {
   return lines.join("\n");
 }
 
-export function formatHookOutput(gateResult) {
+export function formatHookOutput(gateResult, target = "claude") {
+  if (target === "cursor") {
+    if (!gateResult.blocked) return {};
+    return { followup_message: gateResult.message };
+  }
+  // Strict Claude Code Stop hook schema: ONLY { decision, reason, systemMessage } allowed
   if (!gateResult.blocked) {
-    return gateResult.message
-      ? { decision: "approve", systemMessage: gateResult.message }
-      : { decision: "approve" };
+    return gateResult.message ? { systemMessage: gateResult.message } : {};
   }
   return {
     decision: "block",
     reason: gateResult.message,
-    findings: gateResult.analysis.latestTurnFindings.map((f) => ({
-      rule: f.rule,
-      target: f.target,
-      summary: f.summary,
-      fix: getRemediation(f),
-    })),
   };
 }
 
@@ -172,6 +169,7 @@ export function evaluateGate({
   enableCot = true,
   rules = null,
   scope = "latest",
+  stopHookActive = false,
 }) {
   if (!VALID_MODES.includes(mode)) {
     throw new Error(`Invalid guard mode "${mode}". Expected one of: ${VALID_MODES.join(", ")}`);
@@ -228,7 +226,21 @@ export function evaluateGate({
     };
   }
 
-  // mode === "enforce" with circuit breaker
+  // mode === "enforce" with native stop_hook_active + circuit breaker
+  if (stopHookActive) {
+    return {
+      mode,
+      blocked: false,
+      exitCode: 0,
+      circuitBreakerTripped: true,
+      message: `unrig stop_hook_active guard prevented loop:\n${formatBlockMessage(activeFindings)}`,
+      format: loaded.format,
+      elapsedMs: loaded.elapsedMs,
+      analysis,
+      events: loaded.events,
+    };
+  }
+
   const enforceCandidates = [];
   for (const f of activeFindings) {
     const sig = `${f.rule}:${f.target}`;

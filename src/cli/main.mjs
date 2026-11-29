@@ -2,6 +2,7 @@
  * CLI router for `unrig`.
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -198,6 +199,14 @@ function runGuard(flags) {
   if (flags.reinject) {
     const stdinText = (!process.stdin.isTTY || flags.stdin) ? fs.readFileSync(0, "utf8") : "";
     const reinj = runReinjectFromStdin({ cwd, stdinText });
+    const format = typeof flags.format === "string" ? flags.format : "text";
+    if (format === "claude" || format === "hook") {
+      const payload = reinj.message
+        ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: reinj.message } }
+        : {};
+      process.stdout.write(JSON.stringify(payload) + "\n");
+      return 0;
+    }
     if (reinj.message) process.stdout.write(reinj.message + "\n");
     return reinj.exitCode;
   }
@@ -237,9 +246,11 @@ function runGuard(flags) {
     : runHookFromStdin({ mode, cwd, stdinText: (!process.stdin.isTTY || flags.stdin) ? fs.readFileSync(0, "utf8") : "" });
 
   const format = typeof flags.format === "string" ? flags.format : "text";
-  if (format === "hook") {
-    process.stdout.write(JSON.stringify(formatHookOutput(res), null, 2) + "\n");
-    return res.exitCode;
+  if (format === "claude" || format === "hook" || format === "cursor") {
+    const target = format === "cursor" ? "cursor" : "claude";
+    process.stdout.write(JSON.stringify(formatHookOutput(res, target)) + "\n");
+    // Claude Code & Cursor parse stdout JSON only when hook exits 0
+    return 0;
   }
   if (format === "json") {
     process.stdout.write(JSON.stringify({
@@ -445,12 +456,14 @@ function runDoctor() {
   const cwd = process.cwd();
   const sessions = discoverSessions(cwd);
   const rules = loadProjectRules(cwd);
+  const hooksPath = spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd, encoding: "utf8" });
   const report = {
     node: process.version,
     cwd,
     discoveredSessions: sessions.length,
     verifiableRules: rules.length,
     ruleKinds: [...new Set(rules.map((r) => r.kind))],
+    coreHooksPath: hooksPath.status === 0 ? hooksPath.stdout.trim() : null,
     claudeHookInstalled: fs.existsSync(path.join(cwd, ".claude", "settings.local.json")),
     cursorHookInstalled: fs.existsSync(path.join(cwd, ".cursor", "hooks.json")),
     gitPreCommitInstalled: fs.existsSync(path.join(cwd, ".git", "hooks", "pre-commit")),
