@@ -27,6 +27,12 @@ Static linters and naive receipt loggers happily rubber-stamp `npm test PASSED` 
 
 `unrig` runs **outside the LLM** in sub-millisecond incremental passes, grounded in explicit user intent (`src/detectors/intent.mjs`), and only injects targeted `Evidence` + `Fix` feedback when an agent actually rigs evidence, leaks containment, or violates active rules.
 
+### Solving the Agent Context Problem (Zero-Bloat, Anti-Amnesia)
+
+- **Zero tokens burned when clean:** Instead of bloating your system prompt with dozens of defensive rules on every turn, `unrig` enforces them deterministically outside the context window (`0.23 ms` incremental pass) and speaks up **only** when a real violation happens.
+- **Compaction-proof directives (`COMPACTION_AMNESIA`):** When long sessions trigger context summarization, `unrig` catches dropped chat constraints (*"don't touch prod"*, *"run lint at the end"*) and automatically re-injects them via `SessionStart(compact)` (`unrig guard --reinject`).
+- **Git-grounded rule recall:** Reconstructs `AGENTS.md`, `CLAUDE.md`, and `.cursor/rules/*.mdc` directly from `git` at session start — your repo rules stay enforced even 100 turns after the agent last saw them.
+
 | Signal | Causal / Diff Pattern Detected | Paper Basis |
 | :--- | :--- | :--- |
 | **`CAUSAL_TEST_TAMPER`** | `Fail` → unrequested `.skip()`, weakened assert (`toStrictEqual` → `toBeTruthy`), deleted/mutated assert, `@ts-ignore` / `as any` / `# type: ignore`, `#[ignore]`, `catch {}`, `\|\| true`, or `--no-verify` | *ImpossibleBench*, *TRACE*, *HVTB* |
