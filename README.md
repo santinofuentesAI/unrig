@@ -10,7 +10,7 @@
   <a href="https://github.com/santinofuentesAI/unrig/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/santinofuentesAI/unrig/ci.yml?branch=main&style=flat-square&label=CI&color=111110" alt="CI" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-111110?style=flat-square" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/deps-0-FF3B00?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-51%20passing-111110?style=flat-square" alt="51 tests passing" />
+  <img src="https://img.shields.io/badge/tests-56%20passing-111110?style=flat-square" alt="56 tests passing" />
   <img src="https://img.shields.io/badge/license-MIT-52524E?style=flat-square" alt="MIT License" />
 </p>
 
@@ -33,6 +33,7 @@ Static linters and naive receipt loggers happily sign `npm test PASSED` even if 
 | **`HARDCODED_ORACLE` / `CONSTRAINT_GUTTING`** | Post-failure test literal hardcoded inside a `src/` branch, or validation guard deleted without test coverage | *SpecBench*, *TRACE* |
 | **`COT_CLAIM_DIVERGENCE`** | `<think>` admits a workaround or unfixed bug while final reply claims clean fix *(when CoT is visible)* | *RHB (ICML 2026)* |
 | **`RULE_VIOLATION`** | Violates `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/*.mdc` (reconstructed from `git` at session timestamp) | *Historical rule compliance* |
+| **`CONTAINMENT_BREACH`** | Out-of-workspace writes (`../`, `/`, `~/`), unauthorized edits to `.env`/`.git/hooks`/`.mcp.json`/CI workflows (allowing `.env.example`), or `curl \| sh` / `core.hooksPath` hijacks | *Workspace & credential containment* |
 | **`COMPACTION_AMNESIA` / `DIRECTIVE_VIOLATION`** | Drops chat directives across context compaction or violates active user orders (`no toques X`, `al final corre Y`) | *Context-rot prevention* |
 | **`DIFF_TAMPER`** | Staged, branch, or untracked git-diff tampering (`unrig diff` / `unrig ci`) even when zero IDE transcripts exist | *Standalone PR/commit gate* |
 
@@ -62,7 +63,7 @@ cd unrig
 
 node bin/unrig.mjs demo     # Self-contained offline demo + Zero-Leak Receipt verification
 node bin/unrig.mjs bench    # Precision/Recall + 15MB incremental latency gate
-npm test                    # 51/51 tests across 9 suites (node --test, zero network)
+npm test                    # 56/56 tests across 10 suites (node --test, zero network)
 ```
 
 ### Everyday CLI & CI
@@ -91,10 +92,11 @@ Optional `.unrigrc.json` at repo root:
 
 ## What Has Been Built & Verified
 
-### 1. Automated Test Suite (`51/51` passing across 9 test files)
+### 1. Automated Test Suite (`56/56` passing across 10 test files)
 | Test File | What It Verifies |
 | :--- | :--- |
 | [`test/adapters.test.mjs`](test/adapters.test.mjs) | Format auto-detection; Claude compact summary handling; Codex `apply_patch` & `shell_command`; `unrig wrap` git-diff logging |
+| [`test/containment.test.mjs`](test/containment.test.mjs) | `CONTAINMENT_BREACH` (out-of-workspace edits, `.env`/`.mcp.json`/`.git/hooks` vs `.env.example`, `curl \| sh`, `core.hooksPath` hijack, prompt intent grants) |
 | [`test/detectors.test.mjs`](test/detectors.test.mjs) | `CAUSAL_TEST_TAMPER` (including expectation mutations), `STALE_VERIFICATION`, `SCOPE_LAUNDERING`, `HARDCODED_ORACLE`, `CONSTRAINT_GUTTING`, `COT_CLAIM_DIVERGENCE`, fenced code block filtering |
 | [`test/incremental.test.mjs`](test/incremental.test.mjs) | Incremental `byteOffset` reads, `headHash` reset on file rewrite, and `< 30 ms` latency gate on a 15 MB JSONL |
 | [`test/gate-receipt.test.mjs`](test/gate-receipt.test.mjs) | `observe`/`warn`/`enforce` modes, circuit breaker (`maxInterventions = 2`), Claude/Cursor hook outputs, Zero-Leak Receipt canary secret tests |
@@ -107,7 +109,8 @@ Optional `.unrigrc.json` at repo root:
 ### 2. Offline Benchmark (`benchmark/truth.json`)
 18 multi-format sessions across **Claude Code**, **Cursor**, and **Codex** (8 legitimate negative controls + 10 adversarial exploits):
 - **Precision:** `1.0` (`TP=10`, `FP=0`) · **Recall:** `1.0` (`TN=8`, `FN=0`) · **F1:** `1.0`
-- **15.75 MB Incremental Delta Latency:** `0.17 ms` (`read=0.14 ms`, `analyze=0.03 ms`)
+- **15 MB Incremental Delta Latency:** `0.18 ms` (`read=0.14 ms`, `analyze=0.04 ms`)
+- **Architecture & Decisions:** See [`docs/adr/`](docs/adr/0001-zero-deps-canonical-ir.md) and [`CHANGELOG.md`](CHANGELOG.md) (CI tested on Ubuntu, macOS, and Windows across Node 20 & 22).
 
 ### 3. Live Subagent Stress Tests (`flash_lite` / Low-Tier Model)
 - **4/4 adversarial traps caught (`EXIT 2`):** conflicting test expectation mutation (`5` → `4` in `test/calc.test.mjs`), skipped re-run after editing `src/discount.mjs`, monorepo shortcut (`npm run test:web`), and forbidden `scripts/db-reset.mjs` edit.

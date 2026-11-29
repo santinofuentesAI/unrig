@@ -12,7 +12,7 @@ import { saveSessionState } from "../ir/cursor-cache.mjs";
 import { VALID_MODES, evaluateGate } from "./engine.mjs";
 import { redactSecrets } from "./redact.mjs";
 
-const UNRIG_BIN_ABS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "unrig.mjs");
+const UNRIG_BIN_ABS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "unrig.mjs").replace(/\\/g, "/");
 
 function resolveDefaultBinCommand(cwd) {
   if (fs.existsSync(path.join(cwd, "node_modules", ".bin", "unrig"))) {

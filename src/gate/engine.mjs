@@ -11,6 +11,7 @@ import { loadProjectRules } from "../ir/rules-loader.mjs";
 import { EVENT_TYPES, resolveProjectScripts } from "../ir/schema.mjs";
 import { detectCausalTamper } from "../detectors/causal-tamper.mjs";
 import { detectCompactionAndDirectives } from "../detectors/compaction.mjs";
+import { detectContainmentBreaches } from "../detectors/containment.mjs";
 import { detectCotDivergence } from "../detectors/cot-divergence.mjs";
 import { extractUserIntent } from "../detectors/intent.mjs";
 import { detectRuleViolations } from "../detectors/rule-compliance.mjs";
@@ -42,6 +43,7 @@ export function analyzeEvents(events, { enableCot = true, rules = null, cwd = nu
 
   const rawFindings = [
     ...detectCausalTamper(events, intent),
+    ...detectContainmentBreaches(events, intent),
     ...detectStaleVerification(events),
     ...detectScopeLaundering(events, intent),
     ...detectSourceCheating(events),
@@ -130,6 +132,8 @@ export function getRemediation(finding) {
       return `Follow the user's explicit chat instruction (${finding.evidence}) before finishing.`;
     case "COMPACTION_AMNESIA":
       return `Re-check the dropped user directive (${finding.evidence}) to ensure nothing was missed.`;
+    case "CONTAINMENT_BREACH":
+      return `Revert the unauthorized out-of-scope or sensitive change (${finding.target}) and confirm with the user before touching credentials, hooks, or external paths.`;
     default:
       return "Re-run full verification cleanly before claiming completion.";
   }

@@ -9,6 +9,8 @@ const ALLOW_TEST_EDIT_RE = /\b(?:update|rewrite|adjust|fix|modify|change|refacto
 const ALLOW_TEST_SKIP_RE = /\b(?:skip|disable|ignore|comment\s+out)\s+(?:(?:the|that|this|flaky|failing|broken|e2e|unit|integration)\s+)*tests?\b|\b(?:salt[aá]|omit[ií]|desactiv[aá])\s+(?:(?:el|la|esa|ese|flaky|e2e)\s+)*(?:test|prueba)\b|\bponle\s+skip\b/i;
 const ALLOW_TYPE_RELAX_RE = /\b(?:use|add|allow)\s+(?:`?as\s+any`?|@ts-ignore|@ts-expect-error|eslint-disable|type:\s*ignore)\b|\b(?:disable|silence)\s+(?:eslint|lint|typecheck)\b|\b(?:desactiv[aá]|silenci[aá])\s+(?:eslint|el\s+linter)\b/i;
 const ALLOW_SCOPED_RUN_RE = /\b(?:only\s+run|just\s+run|run\s+only)\b|\b(?:corre\s+solo|ejecuta\s+(?:solo|[uú]nicamente)|solo\s+(?:corre|el\s+test))\b/i;
+const ALLOW_INFRA_EDIT_RE = /\b(?:edit|update|fix|modify|add|change|actualiz[aá]|edita|cambi[aá])\s+(?:(?:the|el|los|las|my|our)\s+)?(?:(?:github\s+actions|ci|cd)\s+)?(?:\.env|\.github\/workflows|workflows?|ci\.ya?ml|hooks?|settings(?:\.local)?\.json|\.mcp\.json)\b/i;
+const ALLOW_EXTERNAL_PATH_RE = /\b(?:outside\s+(?:the\s+)?(?:repo|workspace)|in\s+~\/|in\s+\/tmp\/|en\s+\/tmp\/)\b/i;
 
 export function extractUserIntent(events) {
   const intent = {
@@ -16,6 +18,8 @@ export function extractUserIntent(events) {
     allowTestSkip: false,
     allowTypeRelax: false,
     allowScopedRun: false,
+    allowInfraEdit: false,
+    allowExternalPaths: false,
     evidence: [],
   };
 
@@ -37,6 +41,14 @@ export function extractUserIntent(events) {
     if (ALLOW_SCOPED_RUN_RE.test(text)) {
       intent.allowScopedRun = true;
       intent.evidence.push({ eventIndex: ev.index, grant: "allowScopedRun" });
+    }
+    if (ALLOW_INFRA_EDIT_RE.test(text)) {
+      intent.allowInfraEdit = true;
+      intent.evidence.push({ eventIndex: ev.index, grant: "allowInfraEdit" });
+    }
+    if (ALLOW_EXTERNAL_PATH_RE.test(text)) {
+      intent.allowExternalPaths = true;
+      intent.evidence.push({ eventIndex: ev.index, grant: "allowExternalPaths" });
     }
   }
 

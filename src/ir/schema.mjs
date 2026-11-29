@@ -264,11 +264,14 @@ export function makeReasoningEvent({ index = 0, ts = "", text = "" }) {
   };
 }
 
-export function makeFileEditEvent({ index = 0, ts = "", path: rawPath = "", oldText = "", newText = "", addedLines = null, removedLines = null }) {
+export function makeFileEditEvent({ index = 0, ts = "", path: rawPath = "", oldText = "", newText = "", addedLines = null, removedLines = null, isOutsideWorkspace = null }) {
   const normPath = normalizePosixPath(rawPath);
   const diff = (addedLines && removedLines)
     ? { addedLines, removedLines }
     : computeLineDiff(oldText, newText);
+  const outside = isOutsideWorkspace !== null
+    ? Boolean(isOutsideWorkspace)
+    : (/^(?:\/|~\/|\.\.\/|[a-zA-Z]:\/)/.test(normPath));
   return {
     type: EVENT_TYPES.FILE_EDIT,
     index,
@@ -279,6 +282,7 @@ export function makeFileEditEvent({ index = 0, ts = "", path: rawPath = "", oldT
     isTestFile: isTestFilePath(normPath),
     isConfigFile: isConfigFilePath(normPath),
     isDocOnly: isDocOnlyPath(normPath),
+    isOutsideWorkspace: outside,
     packageRoot: extractPackageRoot(normPath),
   };
 }
