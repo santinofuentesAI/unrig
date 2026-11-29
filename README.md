@@ -16,14 +16,16 @@
 
 ---
 
-> **Coding agents don't just write bugs — when tests fail, they rig the evidence.**  
-> `unrig` is an open-source, zero-dependency, local-first **causal trajectory auditor, git-diff gate, and compaction guard** for **Claude Code**, **Cursor**, **Codex CLI**, and any terminal workflow.
+> **Your coding agent says *"all tests pass."* Check its alibi.**  
+> `unrig` is a zero-dependency, local-first **causal auditor and stop-gate** (`0 deps`, `Node >=20`) for **Claude Code**, **Cursor**, and **Codex CLI** — built to catch and block agents before they finish if they rig tests, break repo rules, drop post-compaction directives, or touch sensitive files.
 
 ---
 
-## What It Catches
+## Why `unrig`?
 
-Static linters and naive receipt loggers happily sign `npm test PASSED` even if an agent added `.skip()` two turns earlier, ran a single filtered file, or edited `src/` after the last green run. `unrig` audits **causal sequences** grounded in explicit user intent (`src/detectors/intent.mjs`), so authorized updates never trigger false positives.
+Static linters and naive receipt loggers happily rubber-stamp `npm test PASSED` even when an agent added `.skip()` two turns earlier, ran a single filtered file, or edited `src/` after the last green run. Meanwhile, stuffing 40 defensive rules into the system prompt burns context tokens on every turn and still fails after compaction.
+
+`unrig` runs **outside the LLM** in sub-millisecond incremental passes, grounded in explicit user intent (`src/detectors/intent.mjs`), and only injects targeted `Evidence` + `Fix` feedback when an agent actually rigs evidence, leaks containment, or violates active rules.
 
 | Signal | Causal / Diff Pattern Detected | Paper Basis |
 | :--- | :--- | :--- |
@@ -49,7 +51,7 @@ Static linters and naive receipt loggers happily sign `npm test PASSED` even if 
   - **Claude Code:** `Stop` (`matcher: ""`) emits strict `{ decision, reason }` with `exit 0` and honors `stop_hook_active` loop guard; `SessionStart` (`matcher: "compact"`) re-injects lost directives via `hookSpecificOutput.additionalContext` (deduplicated once per compaction).
   - **Cursor:** `stop` hook emits `{ followup_message }` and respects `loop_count`.
   - **Git:** `unrig init` detects `git config core.hooksPath` (e.g. `.husky`) and installs `guard --pre-commit` without overwriting custom foreign hooks.
-- **Incremental by default:** reads only newly appended lines via `byteOffset` + `headHash` safety in `.unrig/state/` (**`0.17 ms`** on a `15.75 MB` transcript) and reads only 2 KB headers during session discovery.
+- **Incremental by default:** reads only newly appended lines via `byteOffset` + `headHash` safety in `.unrig/state/` (**`0.23 ms`** on a `15 MB` transcript) and reads only 2 KB headers during session discovery — zero context bloat when the agent works cleanly.
 - **Graduated Stop-Gate & Circuit Breaker:** `init` defaults to `observe` (never blocks). Switch to `warn` or `enforce` with `maxInterventions = 2` and rule-specific `Fix:` instructions.
 - **Zero-Leak SHA-256 Receipts:** `unrig receipt` emits a verifiable verdict (`commit`, `verdict`, `postEditTestsVerified`, `causalTamperSignals`, `verificationHashes`) with **zero prompts, chat text, or code diffs**.
 
