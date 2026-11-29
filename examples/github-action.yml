@@ -15,4 +15,4 @@ jobs:
         with:
           node-version: 20
       - name: Run unrig diff & rule integrity gate
-        run: npx -y unrig ci --base "origin/${{ github.base_ref }}" --markdown >> "$GITHUB_STEP_SUMMARY"
+        run: npx -y --package github:santinofuentesAI/unrig unrig ci --base "origin/${{ github.base_ref }}" --markdown >> "$GITHUB_STEP_SUMMARY"
