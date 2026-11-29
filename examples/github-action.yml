@@ -1,0 +1,18 @@
+name: unrig Integrity Gate
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  unrig:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run unrig diff & rule integrity gate
+        run: npx -y unrig ci --base "origin/${{ github.base_ref }}" --markdown >> "$GITHUB_STEP_SUMMARY"

@@ -170,7 +170,7 @@ export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand
   const gitHooksDir = path.join(absCwd, ".git", "hooks");
   if (fs.existsSync(gitHooksDir)) {
     const preCommitPath = path.join(gitHooksDir, "pre-commit");
-    const hookScript = `#!/usr/bin/env sh\n# managed-by: unrig\n${guardCmd}\n`;
+    const hookScript = `#!/usr/bin/env sh\n# managed-by: unrig\n${binCommand} guard --pre-commit --mode ${mode}\n`;
     const canWrite = !fs.existsSync(preCommitPath) || fs.readFileSync(preCommitPath, "utf8").includes("# managed-by: unrig");
     if (canWrite) {
       fs.writeFileSync(preCommitPath, hookScript, { encoding: "utf8", mode: 0o755 });

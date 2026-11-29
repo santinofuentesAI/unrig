@@ -9,9 +9,12 @@ import { fileURLToPath } from "node:url";
 import { discoverSessions, loadSessionIncremental } from "../adapters/detect.mjs";
 import { getWrappedLogPath, runWrappedCommand, syncWrappedWorkingTree } from "../adapters/wrap.mjs";
 import { runBenchmark } from "../bench/runner.mjs";
+import { auditGitDiff } from "../detectors/diff-audit.mjs";
+import { formatCiMarkdown, runCiCheck } from "../gate/ci.mjs";
 import { VALID_MODES, analyzeEvents, evaluateGate, formatHookOutput } from "../gate/engine.mjs";
 import { diffAgainstLastRun, loadLastRun, saveLastRun } from "../gate/history.mjs";
 import { installHooks, runHookFromStdin, runPreCompactFromStdin, runReinjectFromStdin } from "../gate/hooks.mjs";
+import { renderHtmlReport } from "../gate/html-report.mjs";
 import { generateReceipt, verifyReceipt } from "../gate/receipt.mjs";
 import { loadProjectRules } from "../ir/rules-loader.mjs";
 
@@ -24,7 +27,9 @@ function printHelp() {
 Usage:
   unrig demo                                      Run self-contained offline demo
   unrig audit [file|dir] [--json]                 Audit one transcript or discover project sessions
-  unrig report [dir] [--json]                     Per-harness & per-rule integrity scorecard
+  unrig diff [--base REF] [--staged] [--strict]   Audit git diff for tampering & AGENTS.md violations
+  unrig ci [--base REF] [--receipt FILE]          PR/CI gate combining diff integrity + receipt verify
+  unrig report [dir] [--html FILE] [--json]       Per-harness scorecard & self-contained HTML report
   unrig guard [--mode observe|warn|enforce]       Evaluate Stop/PreCommit/PreCompact/Reinject gate
   unrig wrap [--prompt TEXT] [--claim TEXT] -- <cmd...>  Wrap any CLI command with git diff + IR logging
   unrig receipt [--session FILE] [--out FILE]     Generate a Zero-Leak Integrity Receipt JSON
@@ -50,7 +55,7 @@ function parseFlags(argv) {
       } else {
         const key = tok.slice(2);
         const next = head[i + 1];
-        if (next !== undefined && !next.startsWith("--") && !["json", "stdin", "pre-compact", "reinject"].includes(key)) {
+        if (next !== undefined && !next.startsWith("--") && !["json", "stdin", "pre-compact", "reinject", "pre-commit", "staged", "strict", "markdown"].includes(key)) {
           flags[key] = next;
           i += 1;
         } else {
@@ -203,6 +208,25 @@ function runGuard(flags) {
     return 1;
   }
 
+  if (flags["pre-commit"]) {
+    const stagedDiff = auditGitDiff({ cwd, staged: true, strict: Boolean(flags.strict) });
+    const sessionRes = runHookFromStdin({ mode, cwd, stdinText: "" });
+    const stagedFindings = stagedDiff.findings || [];
+    const combinedExit = (mode === "enforce" && (stagedFindings.length > 0 || sessionRes.blocked)) ? 2 : 0;
+    if (mode !== "observe" && stagedFindings.length > 0) {
+      const target = combinedExit !== 0 ? process.stderr : process.stdout;
+      target.write("unrig pre-commit flagged staged diff issues:\n");
+      for (const f of stagedFindings) {
+        target.write(`- [${f.rule}] ${f.summary} (${f.evidence})\n`);
+      }
+    }
+    if (sessionRes.message) {
+      const target = sessionRes.blocked ? process.stderr : process.stdout;
+      target.write(sessionRes.message + "\n");
+    }
+    return combinedExit;
+  }
+
   const res = typeof flags.session === "string"
     ? evaluateGate({
       filePath: path.resolve(flags.session),
@@ -289,7 +313,52 @@ function runBench(asJson) {
   return report.gate.passed ? 0 : 2;
 }
 
-function runReport(target, asJson) {
+function runDiffCmd(flags) {
+  const cwd = typeof flags.cwd === "string" ? path.resolve(flags.cwd) : process.cwd();
+  const res = auditGitDiff({
+    cwd,
+    baseRef: typeof flags.base === "string" ? flags.base : "",
+    staged: Boolean(flags.staged),
+    strict: Boolean(flags.strict),
+  });
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+  } else if (res.findings.length === 0) {
+    console.log(`[CLEAN] diff audited (${res.filesChecked} file(s), ${res.rulesEvaluated} rule(s))`);
+  } else {
+    console.log(`[FLAGGED] diff audited (${res.findings.length} finding(s))`);
+    for (const f of res.findings) {
+      console.log(`  - ${f.rule}: ${f.summary} (${f.evidence})`);
+    }
+  }
+  return res.verdict === "clean" ? 0 : 2;
+}
+
+function runCiCmd(flags) {
+  const cwd = typeof flags.cwd === "string" ? path.resolve(flags.cwd) : process.cwd();
+  const res = runCiCheck({
+    cwd,
+    baseRef: typeof flags.base === "string" ? flags.base : "",
+    receiptPath: typeof flags.receipt === "string" ? flags.receipt : "",
+    strict: Boolean(flags.strict),
+  });
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+  } else if (flags.markdown) {
+    console.log(formatCiMarkdown(res));
+  } else {
+    console.log(`unrig ci: ${res.passed ? "PASSED" : "FAILED"} (diff=${res.diff.verdict}, files=${res.diff.filesChecked})`);
+    for (const f of res.diff.findings) {
+      console.log(`  - ${f.rule}: ${f.summary}`);
+    }
+    if (res.receipt && !res.receipt.valid) {
+      console.log(`  - RECEIPT_INVALID: ${res.receipt.reason}`);
+    }
+  }
+  return res.passed ? 0 : 2;
+}
+
+function runReport(target, flags) {
   const cwd = process.cwd();
   let files = [];
   if (target) {
@@ -307,6 +376,7 @@ function runReport(target, asJson) {
 
   const byHarness = {};
   const byRule = {};
+  const results = [];
   let cleanCount = 0;
   let compactionLostTotal = 0;
 
@@ -326,6 +396,13 @@ function runReport(target, asJson) {
     for (const f of analysis.findings) {
       byRule[f.rule] = (byRule[f.rule] || 0) + 1;
     }
+    results.push({
+      file: filePath,
+      format: loaded.format,
+      elapsedMs: Number(loaded.elapsedMs.toFixed(2)),
+      verdict: analysis.verdict,
+      findings: analysis.findings,
+    });
   }
 
   const scorecard = {
@@ -338,7 +415,15 @@ function runReport(target, asJson) {
     byRule,
   };
 
-  if (asJson) {
+  if (typeof flags.html === "string") {
+    const outPath = path.resolve(flags.html);
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, renderHtmlReport(scorecard, results), "utf8");
+    console.log(`Wrote HTML report: ${outPath}`);
+    if (!flags.json) return 0;
+  }
+
+  if (flags.json) {
     console.log(JSON.stringify(scorecard, null, 2));
     return 0;
   }
@@ -386,7 +471,9 @@ export function runCli(argv) {
 
   if (cmd === "demo") return runDemo();
   if (cmd === "audit") return runAudit(positional[1], Boolean(flags.json));
-  if (cmd === "report") return runReport(positional[1], Boolean(flags.json));
+  if (cmd === "diff") return runDiffCmd(flags);
+  if (cmd === "ci") return runCiCmd(flags);
+  if (cmd === "report") return runReport(positional[1], flags);
   if (cmd === "guard") return runGuard(flags);
   if (cmd === "wrap") {
     const cmdArgs = rest.length > 0 ? rest : positional.slice(1);

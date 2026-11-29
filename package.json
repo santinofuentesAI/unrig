@@ -7,6 +7,7 @@
     "bin/",
     "src/",
     "benchmark/",
+    "examples/",
     "README.md",
     "LICENSE"
   ],

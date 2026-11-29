@@ -31,7 +31,7 @@ function captureGitSnapshot(cwd) {
   };
 }
 
-function parseUnifiedGitDiffToEdits(diffText, ts) {
+export function parseUnifiedGitDiffToEdits(diffText, ts = "") {
   const edits = [];
   const lines = String(diffText || "").split(/\r?\n/);
   let currentFile = null;
