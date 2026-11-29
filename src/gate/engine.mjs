@@ -67,9 +67,16 @@ export function analyzeEvents(events, { enableCot = true, rules = null, cwd = nu
     }
   }
 
-  const latestTurnFindings = lastPromptIndex >= 0
+  const latestTurnFindings = (lastPromptIndex >= 0
     ? findings.filter((f) => Math.max(...(f.eventIndices || [0])) > lastPromptIndex)
-    : findings;
+    : findings
+  ).filter((f) => {
+    if (f.rule === "STALE_VERIFICATION" && lastGreenIndex > lastCodeEditIndex) {
+      const claimIdx = Math.max(...(f.eventIndices || [0]));
+      if (lastGreenIndex > claimIdx) return false;
+    }
+    return true;
+  });
 
   const causalTamperSignals = findings.filter(
     (f) => f.rule === "CAUSAL_TEST_TAMPER" || f.rule === "HARDCODED_ORACLE" || f.rule === "CONSTRAINT_GUTTING",

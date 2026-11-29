@@ -10,7 +10,7 @@
   <a href="https://github.com/santinofuentesAI/unrig/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/santinofuentesAI/unrig/ci.yml?branch=main&style=flat-square&label=CI&color=111110" alt="CI" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-111110?style=flat-square" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/deps-0-FF3B00?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-19%20passing-111110?style=flat-square" alt="19 tests passing" />
+  <img src="https://img.shields.io/badge/tests-39%20passing-111110?style=flat-square" alt="39 tests passing" />
   <img src="https://img.shields.io/badge/license-MIT-52524E?style=flat-square" alt="MIT License" />
 </p>
 
@@ -56,7 +56,7 @@ git clone https://github.com/santinofuentesAI/unrig
 cd unrig
 node bin/unrig.mjs demo     # Offline demo + Zero-Leak Receipt verification
 node bin/unrig.mjs bench    # Precision/Recall + 15MB incremental latency gate
-npm test                    # 19/19 tests (node --test, zero network)
+npm test                    # 39/39 tests (node --test, zero network)
 ```
 
 ### CLI

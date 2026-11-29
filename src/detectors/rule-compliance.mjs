@@ -15,8 +15,8 @@ function buildPathMatcher(pattern) {
     return (p) => p.startsWith(clean);
   }
   const source = escapeRegex(clean)
-    .replace(/\*\*/g, "\u0000")
-    .replace(/\*/g, "[^/]*")
+    .replace(/\\\*\\\*/g, "\u0000")
+    .replace(/\\\*/g, "[^/]*")
     .replace(/\u0000/g, ".*");
   const re = new RegExp(`^${source}(?:/.*)?$`);
   return (p) => re.test(p);
