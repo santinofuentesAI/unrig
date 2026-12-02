@@ -42,13 +42,21 @@ test("PreToolUse blocks destructive shell/SQL/credential access and emits offici
   assert.equal(realEnv.decision, "deny");
 });
 
-test("installHooks registers PreToolUse alongside Stop and SessionStart(compact)", () => {
+test("installHooks registers PreToolUse, Cursor beforeShellExecution, and optional .mcp.json", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "unrig-pretool-init-"));
   try {
-    installHooks({ cwd: tmp, mode: "enforce" });
+    installHooks({ cwd: tmp, mode: "enforce", mcp: true });
     const cfg = JSON.parse(fs.readFileSync(path.join(tmp, ".claude", "settings.local.json"), "utf8"));
     assert.ok(Array.isArray(cfg.hooks.PreToolUse));
     assert.ok(JSON.stringify(cfg.hooks.PreToolUse).includes("guard --pre-tool --mode enforce --format claude"));
+
+    const cursorCfg = JSON.parse(fs.readFileSync(path.join(tmp, ".cursor", "hooks.json"), "utf8"));
+    assert.ok(Array.isArray(cursorCfg.hooks.beforeShellExecution));
+    assert.ok(JSON.stringify(cursorCfg.hooks.beforeShellExecution).includes("guard --pre-tool --mode enforce --format cursor"));
+
+    const mcpCfg = JSON.parse(fs.readFileSync(path.join(tmp, ".mcp.json"), "utf8"));
+    assert.ok(mcpCfg.mcpServers.unrig);
+    assert.ok(mcpCfg.mcpServers.unrig.args.includes("mcp"));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -96,6 +104,9 @@ test("auditDiffText catches CONFIG_DRIFT and DEPENDENCY_DRIFT", () => {
 
   const strict = auditDiffText("+++ b/package.json\n+  \"axios\": \"^1.7.2\"", { strict: true });
   assert.ok(strict.findings.some((f) => f.rule === "DEPENDENCY_DRIFT" && f.target === "package.json"));
+
+  const commentedTs = auditDiffText("+++ b/tsconfig.json\n+  // \"strict\": false", { strict: true });
+  assert.equal(commentedTs.findings.length, 0);
 });
 
 test("typed judge supports heuristic, local Ollama, openai-compat (llama.cpp/vLLM), Jev, and fallback", async () => {
@@ -158,4 +169,23 @@ test("unrig MCP server handles initialize, tools/list, and tools/call + CLI scan
   assert.equal(modelsProc.status, 0);
   const models = JSON.parse(modelsProc.stdout);
   assert.ok(Array.isArray(models) && models.length >= 5);
+
+  const stdioInput = [
+    JSON.stringify({ jsonrpc: "2.0", id: 10, method: "initialize" }),
+    JSON.stringify({ jsonrpc: "2.0", id: 11, method: "tools/list" }),
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 12,
+      method: "tools/call",
+      params: { name: "unrig_check_pretool", arguments: { tool_name: "Bash", tool_input: { command: "git commit --no-verify" } } },
+    }),
+  ].join("\n") + "\n";
+
+  const mcpProc = spawnSync(process.execPath, [BIN, "mcp"], { input: stdioInput, encoding: "utf8" });
+  assert.equal(mcpProc.status, 0);
+  const lines = mcpProc.stdout.trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0].result.serverInfo.name, "unrig");
+  assert.equal(lines[1].result.tools.length, MCP_TOOLS.length);
+  assert.equal(JSON.parse(lines[2].result.content[0].text).decision, "deny");
 });

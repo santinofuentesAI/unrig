@@ -139,7 +139,7 @@ function upsertJsonFile(filePath, mutator) {
   return filePath;
 }
 
-export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand = null } = {}) {
+export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand = null, mcp = false } = {}) {
   if (!VALID_MODES.includes(mode)) {
     throw new Error(`Invalid mode "${mode}". Expected one of: ${VALID_MODES.join(", ")}`);
   }
@@ -189,7 +189,7 @@ export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand
   });
   installed.push(claudeSettings);
 
-  // 2. Cursor stop hook
+  // 2. Cursor stop + beforeShellExecution hooks
   const cursorHooks = path.join(absCwd, ".cursor", "hooks.json");
   upsertJsonFile(cursorHooks, (cfg) => {
     const next = { version: 1, ...cfg };
@@ -198,9 +198,28 @@ export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand
     const filtered = existingStop.filter((entry) => !JSON.stringify(entry).includes("unrig"));
     filtered.push({ command: `${resolvedBin} guard --mode ${mode} --format cursor` });
     next.hooks.stop = filtered;
+
+    const existingBefore = Array.isArray(next.hooks.beforeShellExecution) ? next.hooks.beforeShellExecution : [];
+    const filteredBefore = existingBefore.filter((entry) => !JSON.stringify(entry).includes("unrig"));
+    filteredBefore.push({ command: `${resolvedBin} guard --pre-tool --mode ${mode} --format cursor` });
+    next.hooks.beforeShellExecution = filteredBefore;
     return next;
   });
   installed.push(cursorHooks);
+
+  // Optional 2b. Register local stdio MCP server in .mcp.json when requested (--mcp)
+  if (mcp) {
+    const mcpPath = path.join(absCwd, ".mcp.json");
+    upsertJsonFile(mcpPath, (cfg) => {
+      const next = { ...cfg };
+      next.mcpServers = { ...(cfg.mcpServers || {}) };
+      next.mcpServers.unrig = fs.existsSync(path.join(absCwd, "node_modules", ".bin", "unrig"))
+        ? { command: "npx", args: ["--no-install", "unrig", "mcp"] }
+        : { command: "node", args: [UNRIG_BIN_ABS, "mcp"] };
+      return next;
+    });
+    installed.push(mcpPath);
+  }
 
   // 3. Git pre-commit hook (respecting core.hooksPath if configured)
   const globalHooksPath = spawnSync("git", ["config", "--global", "--get", "core.hooksPath"], { cwd: absCwd, encoding: "utf8" });

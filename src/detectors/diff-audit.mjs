@@ -28,6 +28,8 @@ function inspectConfigOrDependencyDrift(ev, { strict = false, disabled = new Set
 
   if ((isTsConfig || isLintCfg) && !disabled.has("CONFIG_DRIFT")) {
     for (const line of ev.addedLines || []) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("//") || trimmed.startsWith("#")) continue;
       if ((isTsConfig && TSCONFIG_RELAX_RE.test(line)) || (isLintCfg && LINT_RELAX_RE.test(line))) {
         out.push({
           rule: "CONFIG_DRIFT",

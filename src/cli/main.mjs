@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { discoverSessions, loadSessionIncremental } from "../adapters/detect.mjs";
 import { getWrappedLogPath, runWrappedCommand, syncWrappedWorkingTree } from "../adapters/wrap.mjs";
 import { runBenchmark } from "../bench/runner.mjs";
-import { auditGitDiff } from "../detectors/diff-audit.mjs";
+import { auditGitDiff, readGitDiffText } from "../detectors/diff-audit.mjs";
 import { formatCiMarkdown, runCiCheck } from "../gate/ci.mjs";
 import { VALID_MODES, analyzeEvents, evaluateGate, formatHookOutput } from "../gate/engine.mjs";
 import { diffAgainstLastRun, loadLastRun, saveLastRun } from "../gate/history.mjs";
@@ -37,13 +37,13 @@ Usage:
   unrig report [dir] [--html FILE] [--json]       Per-harness scorecard & self-contained HTML report
   unrig guard [--mode observe|warn|enforce]       Evaluate Stop/PreToolUse/PreCommit/Reinject gate
   unrig scan [--strict] [--json]                  Audit .mcp.json, Claude/Cursor configs & rules (AI-SPM)
-  unrig judge [--claim ...] [--evidence ...]      Typed System-1 verdict (local Ollama/llama.cpp/Jev/heuristic)
+  unrig judge [--claim ...] [--evidence ...|--diff] Typed System-1 verdict (local Ollama/llama.cpp/Jev/heuristic)
   unrig mcp                                       Start zero-dependency stdio MCP server for coding agents
   unrig wrap [--prompt TEXT] [--claim TEXT] -- <cmd...>  Wrap any CLI command with git diff + IR logging
   unrig receipt [--session FILE] [--out FILE]     Generate a Zero-Leak Integrity Receipt JSON
   unrig receipt --verify <FILE>                   Verify a Zero-Leak Integrity Receipt JSON
   unrig bench [--json]                            Run benchmark + precision gate + 15MB latency test
-  unrig init [--mode observe|warn|enforce]        Install Claude/Cursor/git hooks (default: observe)
+  unrig init [--mode observe|warn|enforce] [--mcp] Install Claude/Cursor/git hooks (and optional .mcp.json)
   unrig doctor                                    Check Node version, git, hooks, and local sessions`);
 }
 
@@ -63,7 +63,7 @@ function parseFlags(argv) {
       } else {
         const key = tok.slice(2);
         const next = head[i + 1];
-        if (next !== undefined && !next.startsWith("--") && !["json", "stdin", "pre-compact", "pre-tool", "reinject", "pre-commit", "staged", "strict", "markdown", "list-models"].includes(key)) {
+        if (next !== undefined && !next.startsWith("--") && !["json", "stdin", "pre-compact", "pre-tool", "reinject", "pre-commit", "staged", "strict", "markdown", "list-models", "diff", "mcp"].includes(key)) {
           flags[key] = next;
           i += 1;
         } else {
@@ -523,11 +523,31 @@ async function runJudgeCmd(flags) {
     console.log(JSON.stringify(OPEN_SOURCE_JUDGE_ALTERNATIVES, null, 2));
     return 0;
   }
+  const cwd = typeof flags.cwd === "string" ? path.resolve(flags.cwd) : process.cwd();
+  let claim = typeof flags.claim === "string" ? flags.claim : "";
+  let evidence = typeof flags.evidence === "string" ? flags.evidence : "";
+
+  if (flags.diff && !evidence) {
+    evidence = readGitDiffText({
+      cwd,
+      baseRef: typeof flags.base === "string" ? flags.base : "",
+      staged: Boolean(flags.staged),
+    });
+    if (!claim) claim = "Review git diff for verification tampering, config drift, or unsafe changes.";
+  } else if (typeof flags.session === "string" && !evidence) {
+    const loaded = loadSessionIncremental({ filePath: path.resolve(flags.session), cwd, useCache: false });
+    const analysis = analyzeEvents(loaded.events);
+    claim = claim || loaded.events.filter((e) => e.type === "Claim").map((e) => e.text).slice(-1)[0] || "All tests pass.";
+    evidence = JSON.stringify(analysis.latestTurnFindings.length > 0 ? analysis.latestTurnFindings : analysis.stats);
+  } else if (flags.stdin && !evidence) {
+    evidence = fs.readFileSync(0, "utf8");
+  }
+
   const res = await evaluateTypedJudge(
     {
-      claim: typeof flags.claim === "string" ? flags.claim : "",
-      evidence: typeof flags.evidence === "string" ? flags.evidence : "",
-      taskType: typeof flags.task === "string" ? flags.task : "verify",
+      claim,
+      evidence,
+      taskType: typeof flags.task === "string" ? flags.task : (flags.diff ? "review_diff" : "verify"),
     },
     {
       backend: typeof flags.backend === "string" ? flags.backend : (process.env.UNRIG_JUDGE_BACKEND || "heuristic"),
@@ -579,7 +599,7 @@ export function runCli(argv) {
   if (cmd === "bench") return runBench(Boolean(flags.json));
   if (cmd === "init") {
     const mode = typeof flags.mode === "string" ? flags.mode : "observe";
-    const res = installHooks({ cwd: process.cwd(), mode });
+    const res = installHooks({ cwd: process.cwd(), mode, mcp: Boolean(flags.mcp) });
     console.log(JSON.stringify(res, null, 2));
     return 0;
   }

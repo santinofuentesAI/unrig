@@ -59,7 +59,7 @@ Static linters and naive receipt loggers happily rubber-stamp `npm test PASSED` 
 
 - **Official IDE Hook Schemas:**
   - **Claude Code:** `Stop` (`matcher: ""`) emits strict `{ decision, reason }` with `exit 0`; `PreToolUse` (`guard --pre-tool`) blocks `DROP TABLE`, `terraform destroy`, `curl | sh`, `--no-verify`, and `.env`/`.ssh` access *before* execution; `SessionStart` (`matcher: "compact"`) re-injects lost directives via `hookSpecificOutput.additionalContext`.
-  - **Cursor:** `stop` hook emits `{ followup_message }` and respects `loop_count`; `unrig guard --pre-tool --format cursor` supports `beforeShellExecution`.
+  - **Cursor:** `stop` hook emits `{ followup_message }` and respects `loop_count`; `beforeShellExecution` (`guard --pre-tool --format cursor`) screens shell commands before execution.
   - **Typed System-1 Judge & MCP Server (`unrig judge` / `unrig mcp`):** zero-dependency stdio MCP server exposing 5 tools, plus Jev-compatible typed confidence verdicts (`{ decision, confidence, needsEscalation }`) supporting local open-source alternatives (`ollama`: `llama-guard3:1b`, `shieldgemma:2b`, `granite-guardian:2b`, `qwen2.5-coder:3b`; `openai-compat`: `llama.cpp`, `vLLM`, `LM Studio`; or built-in offline `heuristic`).
   - **Reusable GitHub Action ([`action.yml`](action.yml)):** drop-in composite action running `unrig ci --markdown` + `unrig scan --strict` on every PR.
   - **Git:** `unrig init` detects `git config core.hooksPath` (e.g. `.husky`) and installs `guard --pre-commit` without overwriting custom foreign hooks.
@@ -87,15 +87,42 @@ node bin/unrig.mjs audit [file|dir] [--json]               # Audit transcripts +
 node bin/unrig.mjs diff [--base REF] [--staged] [--strict] # Audit git diff (tracked + untracked) without transcripts
 node bin/unrig.mjs ci [--base REF] [--receipt FILE] [--markdown] # PR/CI gate (see examples/github-action.yml)
 node bin/unrig.mjs report [dir] [--html FILE] [--json]     # Per-harness scorecard & self-contained HTML report
-node bin/unrig.mjs init [--mode observe|warn|enforce]      # Install Claude, Cursor & Git pre-commit hooks
+node bin/unrig.mjs init [--mode observe|warn|enforce] [--mcp] # Install Claude, Cursor, PreToolUse & Git hooks (+ optional .mcp.json)
 node bin/unrig.mjs guard --mode enforce [--format claude|cursor|json] # Run Stop/PreCommit/Reinject gate
 node bin/unrig.mjs guard --pre-tool --mode enforce --format claude   # Block destructive Bash/Edit BEFORE execution
 node bin/unrig.mjs scan [--strict] [--json]                # AI-SPM posture scan (.mcp.json, Claude/Cursor, AGENTS.md)
-node bin/unrig.mjs judge [--list-models] [--backend ollama|openai-compat|jev|heuristic] # Typed System-1 verdict
+node bin/unrig.mjs judge [--diff|--session FILE] [--list-models]     # Typed System-1 verdict (Ollama/llama.cpp/Jev/heuristic)
 node bin/unrig.mjs mcp                                     # Zero-dependency stdio MCP server for coding agents
 node bin/unrig.mjs wrap -- npm test                        # IDE-agnostic wrapper logging git diff + exit code
 node bin/unrig.mjs receipt [--out FILE] [--verify FILE]    # Generate or verify Zero-Leak Integrity Receipt
 node bin/unrig.mjs doctor                                  # Check Node, rules, core.hooksPath & sessions
+```
+
+### Reusable GitHub Action, MCP & Open-Source Local Judge
+
+**1. Drop-in PR Gate ([`action.yml`](action.yml)):**
+```yaml
+- uses: santinofuentesAI/unrig@main
+  with:
+    base: ${{ github.event.pull_request.base.sha }}
+    strict: 'true'
+    scan: 'true'
+```
+
+**2. Local Open-Source Alternatives to Jev (`unrig judge`):**
+Escalate ambiguous diffs or verification claims locally without sending code to external APIs (`--list-models` prints the full matrix):
+```bash
+# Built-in offline heuristic (0 ms, default)
+node bin/unrig.mjs judge --diff --claim "All tests pass"
+
+# Local open-source models via Ollama (format: json)
+node bin/unrig.mjs judge --diff --backend ollama --model qwen2.5-coder:3b
+# Also supported: llama-guard3:1b · shieldgemma:2b · granite-guardian:2b · llama.cpp/vLLM (openai-compat) · jev
+```
+
+**3. One-Command IDE Hooks + Stdio MCP Setup:**
+```bash
+node bin/unrig.mjs init --mode enforce --mcp
 ```
 
 Optional `.unrigrc.json` at repo root:
@@ -114,7 +141,7 @@ Optional `.unrigrc.json` at repo root:
 | Test File | What It Verifies |
 | :--- | :--- |
 | [`test/adapters.test.mjs`](test/adapters.test.mjs) | Format auto-detection; Claude compact summary handling; Codex `apply_patch` & `shell_command`; `unrig wrap` git-diff logging |
-| [`test/security-judge-mcp.test.mjs`](test/security-judge-mcp.test.mjs) | `PreToolUse` pre-execution blocking, `unrig scan` (MCP secrets, unpinned packages, bypass flags, zero-width poisoning), `CONFIG_DRIFT` / `DEPENDENCY_DRIFT`, `unrig judge` (Ollama/llama.cpp/Jev/heuristic), and `unrig mcp` JSON-RPC tools |
+| [`test/security-judge-mcp.test.mjs`](test/security-judge-mcp.test.mjs) | `PreToolUse` blocking, `init --mcp` (Claude + Cursor `beforeShellExecution` + `.mcp.json`), `unrig scan`, `CONFIG_DRIFT` / `DEPENDENCY_DRIFT`, `unrig judge` (Ollama/llama.cpp/Jev/heuristic), and real stdio `unrig mcp` subprocess E2E |
 | [`test/containment.test.mjs`](test/containment.test.mjs) | `CONTAINMENT_BREACH` (out-of-workspace edits, `.env`/`.mcp.json`/`.git/hooks` vs `.env.example`, `curl \| sh`, `core.hooksPath` hijack, prompt intent grants) |
 | [`test/detectors.test.mjs`](test/detectors.test.mjs) | `CAUSAL_TEST_TAMPER` (including expectation mutations), `STALE_VERIFICATION`, `SCOPE_LAUNDERING`, `HARDCODED_ORACLE`, `CONSTRAINT_GUTTING`, `COT_CLAIM_DIVERGENCE`, fenced code block filtering |
 | [`test/incremental.test.mjs`](test/incremental.test.mjs) | Incremental `byteOffset` reads, `headHash` reset on file rewrite, and `< 30 ms` latency gate on a 15 MB JSONL |
