@@ -127,7 +127,7 @@ export function runWrappedCommand(args, cwd, { claimText = "", promptText = "", 
   const useShell = cmdArgs.length === 1 && /[\s|&;><]/.test(cmdArgs[0]);
   const proc = useShell
     ? spawnSync(cmdArgs[0], { cwd, encoding: "utf8", shell: true })
-    : spawnSync(cmdArgs[0], cmdArgs.slice(1), { cwd, encoding: "utf8", shell: false });
+    : spawnSync(cmdArgs[0], cmdArgs.slice(1), { cwd, encoding: "utf8", shell: process.platform === "win32" });
 
   const stdout = proc.stdout || "";
   const stderr = proc.stderr || "";
