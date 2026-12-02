@@ -147,6 +147,38 @@ test("typed judge supports heuristic, local Ollama, openai-compat (llama.cpp/vLL
   assert.equal(fallback.decision, "block");
   assert.equal(fallback.backend, "heuristic");
   assert.ok(fallback.fallbackReason.includes("ECONNREFUSED"));
+
+  let jevUrl = "";
+  let jevPayload = null;
+  const mockJev = await evaluateTypedJudge(
+    { claim: "All tests pass", evidence: "test.skip added in auth.test.mjs" },
+    {
+      backend: "jev",
+      apiKey: "ts-test-key",
+      fetchImpl: async (reqUrl, opts) => {
+        jevUrl = reqUrl;
+        jevPayload = JSON.parse(opts.body);
+        return {
+          ok: true,
+          json: async () => ({
+            model: "jev-latest",
+            answers: {
+              decision: { type: "choice", choice: "block", confidence: 0.94 },
+              grounded: { type: "noul", noul: 0.04 },
+            },
+          }),
+        };
+      },
+    },
+  );
+  assert.equal(jevUrl, "https://api.typesafe.ai/v1/systemone");
+  assert.equal(jevPayload.model, "jev-latest");
+  assert.equal(jevPayload.questions.decision.type, "choice");
+  assert.equal(jevPayload.questions.grounded.type, "noul");
+  assert.equal(mockJev.decision, "block");
+  assert.equal(mockJev.confidence, 0.94);
+  assert.equal(mockJev.noulProbability, 0.04);
+  assert.equal(mockJev.backend, "jev:jev-latest");
 });
 
 test("unrig MCP server handles initialize, tools/list, and tools/call + CLI scan/judge", async () => {
