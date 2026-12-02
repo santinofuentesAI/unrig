@@ -1,0 +1,41 @@
+name: 'unrig Causal & Integrity Gate'
+description: 'Audit PR diffs, config/dependency drift, AGENTS.md rules, MCP posture, and Zero-Leak Integrity Receipts without external dependencies.'
+branding:
+  icon: 'shield'
+  color: 'orange'
+
+inputs:
+  base:
+    description: 'Git base ref or SHA to diff against (optional)'
+    required: false
+    default: ''
+  receipt:
+    description: 'Path to Zero-Leak Receipt JSON file to verify (optional)'
+    required: false
+    default: ''
+  strict:
+    description: 'Enable strict assertion mutation and dependency drift checks'
+    required: false
+    default: 'false'
+  scan:
+    description: 'Run MCP & agent harness security posture scan'
+    required: false
+    default: 'true'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run unrig CI gate
+      shell: bash
+      run: |
+        ARGS=(ci)
+        if [ -n "${{ inputs.base }}" ]; then ARGS+=(--base "${{ inputs.base }}"); fi
+        if [ -n "${{ inputs.receipt }}" ]; then ARGS+=(--receipt "${{ inputs.receipt }}"); fi
+        if [ "${{ inputs.strict }}" = "true" ]; then ARGS+=(--strict); fi
+        node "${{ github.action_path }}/bin/unrig.mjs" "${ARGS[@]}" --markdown >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+        node "${{ github.action_path }}/bin/unrig.mjs" "${ARGS[@]}"
+
+    - name: Run unrig MCP & harness security scan
+      if: ${{ inputs.scan == 'true' }}
+      shell: bash
+      run: node "${{ github.action_path }}/bin/unrig.mjs" scan --strict

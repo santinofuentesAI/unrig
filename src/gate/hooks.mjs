@@ -10,6 +10,7 @@ import { discoverSessions, loadSessionIncremental } from "../adapters/detect.mjs
 import { detectCompactionAndDirectives } from "../detectors/compaction.mjs";
 import { saveSessionState } from "../ir/cursor-cache.mjs";
 import { VALID_MODES, evaluateGate } from "./engine.mjs";
+import { evaluatePreTool } from "./pretool.mjs";
 import { redactSecrets } from "./redact.mjs";
 
 const UNRIG_BIN_ABS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", "unrig.mjs").replace(/\\/g, "/");
@@ -95,6 +96,19 @@ export function runReinjectFromStdin({ cwd = process.cwd(), stdinText = "" } = {
   };
 }
 
+export function runPreToolFromStdin({ mode = "observe", cwd = process.cwd(), stdinText = "" } = {}) {
+  let payload = {};
+  if (stdinText && stdinText.trim()) {
+    try {
+      payload = JSON.parse(stdinText);
+    } catch {
+      payload = {};
+    }
+  }
+  const targetCwd = payload.cwd ? path.resolve(payload.cwd) : path.resolve(cwd);
+  return evaluatePreTool(payload, { mode, cwd: targetCwd });
+}
+
 export function runHookFromStdin({ mode = "observe", cwd = process.cwd(), stdinText = "" } = {}) {
   const { targetCwd, transcriptPath, stopHookActive } = resolveTranscriptFromPayload(cwd, stdinText);
   if (!transcriptPath) {
@@ -163,6 +177,14 @@ export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand
       hooks: [{ type: "command", command: `${resolvedBin} guard --reinject --format claude` }],
     });
     next.hooks.SessionStart = filteredSessionStart;
+
+    const existingPreTool = Array.isArray(next.hooks.PreToolUse) ? next.hooks.PreToolUse : [];
+    const filteredPreTool = existingPreTool.filter((entry) => !JSON.stringify(entry).includes("unrig"));
+    filteredPreTool.push({
+      matcher: "Bash|Edit|Write|MultiEdit|Read|NotebookEdit",
+      hooks: [{ type: "command", command: `${resolvedBin} guard --pre-tool --mode ${mode} --format claude` }],
+    });
+    next.hooks.PreToolUse = filteredPreTool;
     return next;
   });
   installed.push(claudeSettings);

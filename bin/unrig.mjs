@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { runCli } from "../src/cli/main.mjs";
+import { runCliAsync } from "../src/cli/main.mjs";
 
-const code = runCli(process.argv.slice(2));
+const code = await runCliAsync(process.argv.slice(2));
 process.exitCode = code;

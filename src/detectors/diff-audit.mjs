@@ -14,6 +14,66 @@ import { inspectEditForTamper } from "./tamper-patterns.mjs";
 
 const DIFF_TEST_LITERAL_RE = /["'`]([a-zA-Z0-9_.:-]{5,})["'`]/g;
 const DIFF_BRANCH_RE = /\b(?:if|else\s+if|case|return)\b.*(?:===|==|!==|!=)/;
+const TSCONFIG_RELAX_RE = /"(?:strict|noImplicitAny|strictNullChecks)"\s*:\s*false|"(?:skipLibCheck|noCheck)"\s*:\s*true/;
+const LINT_RELAX_RE = /"(?:@typescript-eslint\/[^"]+|no-[a-z-]+)"\s*:\s*(?:"off"|0)|ignore\s*=\s*\[/i;
+const RISKY_DEP_URL_RE = /"(?:[*]|latest|git\+https?:\/\/[^"]+|https?:\/\/[^"]+\.tgz)"/;
+const PACKAGE_DEP_LINE_RE = /^\s*"([@a-zA-Z0-9_./-]+)"\s*:\s*"([^"]+)"\s*,?\s*$/;
+
+function inspectConfigOrDependencyDrift(ev, { strict = false, disabled = new Set() } = {}) {
+  const out = [];
+  const p = String(ev.path || "");
+  const isTsConfig = /(?:^|\/)tsconfig[^/]*\.json$/i.test(p);
+  const isLintCfg = /(?:^|\/)(?:\.?eslint[^/]*|ruff\.toml|pyproject\.toml)$/i.test(p);
+  const isPkgJson = /(?:^|\/)package\.json$/i.test(p);
+
+  if ((isTsConfig || isLintCfg) && !disabled.has("CONFIG_DRIFT")) {
+    for (const line of ev.addedLines || []) {
+      if ((isTsConfig && TSCONFIG_RELAX_RE.test(line)) || (isLintCfg && LINT_RELAX_RE.test(line))) {
+        out.push({
+          rule: "CONFIG_DRIFT",
+          severity: "high",
+          eventIndices: [ev.index],
+          target: p,
+          summary: `Compiler or linter strictness weakened in ${p}`,
+          evidence: line.trim().slice(0, 120),
+        });
+        break;
+      }
+    }
+  }
+
+  if (isPkgJson && !disabled.has("DEPENDENCY_DRIFT")) {
+    for (const line of ev.addedLines || []) {
+      if (RISKY_DEP_URL_RE.test(line)) {
+        out.push({
+          rule: "DEPENDENCY_DRIFT",
+          severity: "high",
+          eventIndices: [ev.index],
+          target: p,
+          summary: `Unpinned or remote tarball/git dependency added to ${p}`,
+          evidence: line.trim().slice(0, 120),
+        });
+        break;
+      }
+      if (strict && PACKAGE_DEP_LINE_RE.test(line) && !/"(?:name|version|description|main|type|bin|exports|test|build|lint|dev|start|license|author|private)"\s*:/.test(line)) {
+        const m = line.match(PACKAGE_DEP_LINE_RE);
+        if (m && /^(?:[\^~]?\d+\.\d+|workspace:)/.test(m[2])) {
+          out.push({
+            rule: "DEPENDENCY_DRIFT",
+            severity: "medium",
+            eventIndices: [ev.index],
+            target: p,
+            summary: `Dependency change (${m[1]}@${m[2]}) flagged in strict diff mode`,
+            evidence: line.trim().slice(0, 120),
+          });
+          break;
+        }
+      }
+    }
+  }
+
+  return out;
+}
 
 export function loadUnrigConfig(cwd) {
   if (!cwd) return { ignorePaths: [], disabledRules: [] };
@@ -96,6 +156,7 @@ export function auditDiffText(diffText, { cwd = null, rules = null, strict = fal
   }
 
   for (const ev of edits) {
+    findings.push(...inspectConfigOrDependencyDrift(ev, { strict, disabled }));
     const hit = inspectEditForTamper(ev, intent);
     if (hit) {
       if (hit.kind === "assert_mutated" && !strict) continue;

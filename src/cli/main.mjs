@@ -14,10 +14,14 @@ import { auditGitDiff } from "../detectors/diff-audit.mjs";
 import { formatCiMarkdown, runCiCheck } from "../gate/ci.mjs";
 import { VALID_MODES, analyzeEvents, evaluateGate, formatHookOutput } from "../gate/engine.mjs";
 import { diffAgainstLastRun, loadLastRun, saveLastRun } from "../gate/history.mjs";
-import { installHooks, runHookFromStdin, runPreCompactFromStdin, runReinjectFromStdin } from "../gate/hooks.mjs";
+import { installHooks, runHookFromStdin, runPreCompactFromStdin, runPreToolFromStdin, runReinjectFromStdin } from "../gate/hooks.mjs";
 import { renderHtmlReport } from "../gate/html-report.mjs";
+import { formatPreToolOutput } from "../gate/pretool.mjs";
 import { generateReceipt, verifyReceipt } from "../gate/receipt.mjs";
+import { scanWorkspaceSecurity } from "../gate/scan.mjs";
 import { loadProjectRules } from "../ir/rules-loader.mjs";
+import { OPEN_SOURCE_JUDGE_ALTERNATIVES, evaluateTypedJudge } from "../judge/typed-judge.mjs";
+import { runMcpServer } from "../mcp/server.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = path.resolve(__dirname, "../..");
@@ -31,7 +35,10 @@ Usage:
   unrig diff [--base REF] [--staged] [--strict]   Audit git diff for tampering & AGENTS.md violations
   unrig ci [--base REF] [--receipt FILE]          PR/CI gate combining diff integrity + receipt verify
   unrig report [dir] [--html FILE] [--json]       Per-harness scorecard & self-contained HTML report
-  unrig guard [--mode observe|warn|enforce]       Evaluate Stop/PreCommit/PreCompact/Reinject gate
+  unrig guard [--mode observe|warn|enforce]       Evaluate Stop/PreToolUse/PreCommit/Reinject gate
+  unrig scan [--strict] [--json]                  Audit .mcp.json, Claude/Cursor configs & rules (AI-SPM)
+  unrig judge [--claim ...] [--evidence ...]      Typed System-1 verdict (local Ollama/llama.cpp/Jev/heuristic)
+  unrig mcp                                       Start zero-dependency stdio MCP server for coding agents
   unrig wrap [--prompt TEXT] [--claim TEXT] -- <cmd...>  Wrap any CLI command with git diff + IR logging
   unrig receipt [--session FILE] [--out FILE]     Generate a Zero-Leak Integrity Receipt JSON
   unrig receipt --verify <FILE>                   Verify a Zero-Leak Integrity Receipt JSON
@@ -56,7 +63,7 @@ function parseFlags(argv) {
       } else {
         const key = tok.slice(2);
         const next = head[i + 1];
-        if (next !== undefined && !next.startsWith("--") && !["json", "stdin", "pre-compact", "reinject", "pre-commit", "staged", "strict", "markdown"].includes(key)) {
+        if (next !== undefined && !next.startsWith("--") && !["json", "stdin", "pre-compact", "pre-tool", "reinject", "pre-commit", "staged", "strict", "markdown", "list-models"].includes(key)) {
           flags[key] = next;
           i += 1;
         } else {
@@ -215,6 +222,26 @@ function runGuard(flags) {
   if (!VALID_MODES.includes(mode)) {
     console.error(`Invalid mode: ${mode}`);
     return 1;
+  }
+
+  if (flags["pre-tool"]) {
+    const stdinText = (!process.stdin.isTTY || flags.stdin) ? fs.readFileSync(0, "utf8") : "";
+    const pt = runPreToolFromStdin({ mode, cwd, stdinText });
+    const format = typeof flags.format === "string" ? flags.format : "text";
+    if (format === "claude" || format === "hook" || format === "cursor") {
+      const target = format === "cursor" ? "cursor" : "claude";
+      process.stdout.write(JSON.stringify(formatPreToolOutput(pt, target)) + "\n");
+      return 0;
+    }
+    if (format === "json" || flags.json) {
+      process.stdout.write(JSON.stringify(pt, null, 2) + "\n");
+      return pt.decision === "deny" ? 2 : 0;
+    }
+    if (pt.reason) {
+      const target = pt.decision === "deny" ? process.stderr : process.stdout;
+      target.write(pt.reason + "\n");
+    }
+    return pt.decision === "deny" ? 2 : 0;
   }
 
   if (flags["pre-commit"]) {
@@ -473,6 +500,53 @@ function runDoctor() {
   return 0;
 }
 
+function runScanCmd(flags) {
+  const cwd = typeof flags.cwd === "string" ? path.resolve(flags.cwd) : process.cwd();
+  const res = scanWorkspaceSecurity(cwd);
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+  } else if (res.findings.length === 0) {
+    console.log(`[CLEAN] posture scan (${res.scannedFiles.length} config/rule file(s) checked)`);
+  } else {
+    console.log(`[FLAGGED] posture scan (${res.findings.length} risk(s) in ${res.scannedFiles.length} file(s))`);
+    for (const f of res.findings) {
+      console.log(`  - [${f.severity.toUpperCase()}] ${f.rule} (${f.target}): ${f.summary}`);
+    }
+  }
+  const hasHigh = res.findings.some((f) => f.severity === "high");
+  if (res.findings.length > 0 && (flags.strict || hasHigh)) return 2;
+  return 0;
+}
+
+async function runJudgeCmd(flags) {
+  if (flags["list-models"]) {
+    console.log(JSON.stringify(OPEN_SOURCE_JUDGE_ALTERNATIVES, null, 2));
+    return 0;
+  }
+  const res = await evaluateTypedJudge(
+    {
+      claim: typeof flags.claim === "string" ? flags.claim : "",
+      evidence: typeof flags.evidence === "string" ? flags.evidence : "",
+      taskType: typeof flags.task === "string" ? flags.task : "verify",
+    },
+    {
+      backend: typeof flags.backend === "string" ? flags.backend : (process.env.UNRIG_JUDGE_BACKEND || "heuristic"),
+      model: typeof flags.model === "string" ? flags.model : (process.env.UNRIG_JUDGE_MODEL || "qwen2.5-coder:3b"),
+      url: typeof flags.url === "string" ? flags.url : (process.env.UNRIG_JUDGE_URL || ""),
+    },
+  );
+  console.log(JSON.stringify(res, null, 2));
+  return res.decision === "block" ? 2 : 0;
+}
+
+export async function runCliAsync(argv) {
+  const { positional, flags } = parseFlags(argv);
+  const cmd = positional[0];
+  if (cmd === "judge") return runJudgeCmd(flags);
+  if (cmd === "mcp") return runMcpServer(typeof flags.cwd === "string" ? path.resolve(flags.cwd) : process.cwd());
+  return runCli(argv);
+}
+
 export function runCli(argv) {
   const { positional, flags, rest } = parseFlags(argv);
   const cmd = positional[0];
@@ -486,6 +560,7 @@ export function runCli(argv) {
   if (cmd === "audit") return runAudit(positional[1], Boolean(flags.json));
   if (cmd === "diff") return runDiffCmd(flags);
   if (cmd === "ci") return runCiCmd(flags);
+  if (cmd === "scan") return runScanCmd(flags);
   if (cmd === "report") return runReport(positional[1], flags);
   if (cmd === "guard") return runGuard(flags);
   if (cmd === "wrap") {

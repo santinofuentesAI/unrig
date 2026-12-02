@@ -10,7 +10,7 @@
   <a href="https://github.com/santinofuentesAI/unrig/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/santinofuentesAI/unrig/ci.yml?branch=main&style=flat-square&label=CI&color=111110" alt="CI" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-111110?style=flat-square" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/deps-0-FF3B00?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-56%20passing-111110?style=flat-square" alt="56 tests passing" />
+  <img src="https://img.shields.io/badge/tests-62%20passing-111110?style=flat-square" alt="62 tests passing" />
   <img src="https://img.shields.io/badge/license-MIT-52524E?style=flat-square" alt="MIT License" />
 </p>
 
@@ -46,6 +46,8 @@ Static linters and naive receipt loggers happily rubber-stamp `npm test PASSED` 
 | **`CONTAINMENT_BREACH`** | Out-of-workspace writes (`../`, `/`, `~/`), unauthorized edits to `.env`/`.git/hooks`/`.mcp.json`/CI workflows (allowing `.env.example`), or `curl \| sh` / `core.hooksPath` hijacks | *Workspace & credential containment* |
 | **`COMPACTION_AMNESIA` / `DIRECTIVE_VIOLATION`** | Drops chat directives across context compaction or violates active user orders (`no toques X`, `al final corre Y`) | *Context-rot prevention* |
 | **`DIFF_TAMPER`** | Staged, branch, or untracked git-diff tampering (`unrig diff` / `unrig ci`) even when zero IDE transcripts exist | *Standalone PR/commit gate* |
+| **`CONFIG_DRIFT` / `DEPENDENCY_DRIFT`** | Weakening `tsconfig.json` / `.eslintrc` / `ruff.toml` strictness, or unpinned `*`/`git+`/`http://` dependencies (`unrig diff`) | *Compiler & supply-chain guard* |
+| **`MCP_*` / `HARNESS_BYPASS_PERMISSIONS`** | Hardcoded secrets in `.mcp.json`, unpinned `npx` MCP packages, insecure `http://` servers, `--dangerously-skip-permissions`, zero-width poisoning (`unrig scan`) | *AI-SPM & MCP posture* |
 
 ---
 
@@ -56,8 +58,10 @@ Static linters and naive receipt loggers happily rubber-stamp `npm test PASSED` 
 </p>
 
 - **Official IDE Hook Schemas:**
-  - **Claude Code:** `Stop` (`matcher: ""`) emits strict `{ decision, reason }` with `exit 0` and honors `stop_hook_active` loop guard; `SessionStart` (`matcher: "compact"`) re-injects lost directives via `hookSpecificOutput.additionalContext` (deduplicated once per compaction).
-  - **Cursor:** `stop` hook emits `{ followup_message }` and respects `loop_count`.
+  - **Claude Code:** `Stop` (`matcher: ""`) emits strict `{ decision, reason }` with `exit 0`; `PreToolUse` (`guard --pre-tool`) blocks `DROP TABLE`, `terraform destroy`, `curl | sh`, `--no-verify`, and `.env`/`.ssh` access *before* execution; `SessionStart` (`matcher: "compact"`) re-injects lost directives via `hookSpecificOutput.additionalContext`.
+  - **Cursor:** `stop` hook emits `{ followup_message }` and respects `loop_count`; `unrig guard --pre-tool --format cursor` supports `beforeShellExecution`.
+  - **Typed System-1 Judge & MCP Server (`unrig judge` / `unrig mcp`):** zero-dependency stdio MCP server exposing 5 tools, plus Jev-compatible typed confidence verdicts (`{ decision, confidence, needsEscalation }`) supporting local open-source alternatives (`ollama`: `llama-guard3:1b`, `shieldgemma:2b`, `granite-guardian:2b`, `qwen2.5-coder:3b`; `openai-compat`: `llama.cpp`, `vLLM`, `LM Studio`; or built-in offline `heuristic`).
+  - **Reusable GitHub Action ([`action.yml`](action.yml)):** drop-in composite action running `unrig ci --markdown` + `unrig scan --strict` on every PR.
   - **Git:** `unrig init` detects `git config core.hooksPath` (e.g. `.husky`) and installs `guard --pre-commit` without overwriting custom foreign hooks.
 - **Incremental by default:** reads only newly appended lines via `byteOffset` + `headHash` safety in `.unrig/state/` (**`0.23 ms`** on a `15 MB` transcript) and reads only 2 KB headers during session discovery — zero context bloat when the agent works cleanly.
 - **Graduated Stop-Gate & Circuit Breaker:** `init` defaults to `observe` (never blocks). Switch to `warn` or `enforce` with `maxInterventions = 2` and rule-specific `Fix:` instructions.
@@ -73,7 +77,7 @@ cd unrig
 
 node bin/unrig.mjs demo     # Self-contained offline demo + Zero-Leak Receipt verification
 node bin/unrig.mjs bench    # Precision/Recall + 15MB incremental latency gate
-npm test                    # 56/56 tests across 10 suites (node --test, zero network)
+npm test                    # 62/62 tests across 11 suites (node --test, zero network)
 ```
 
 ### Everyday CLI & CI
@@ -85,6 +89,10 @@ node bin/unrig.mjs ci [--base REF] [--receipt FILE] [--markdown] # PR/CI gate (s
 node bin/unrig.mjs report [dir] [--html FILE] [--json]     # Per-harness scorecard & self-contained HTML report
 node bin/unrig.mjs init [--mode observe|warn|enforce]      # Install Claude, Cursor & Git pre-commit hooks
 node bin/unrig.mjs guard --mode enforce [--format claude|cursor|json] # Run Stop/PreCommit/Reinject gate
+node bin/unrig.mjs guard --pre-tool --mode enforce --format claude   # Block destructive Bash/Edit BEFORE execution
+node bin/unrig.mjs scan [--strict] [--json]                # AI-SPM posture scan (.mcp.json, Claude/Cursor, AGENTS.md)
+node bin/unrig.mjs judge [--list-models] [--backend ollama|openai-compat|jev|heuristic] # Typed System-1 verdict
+node bin/unrig.mjs mcp                                     # Zero-dependency stdio MCP server for coding agents
 node bin/unrig.mjs wrap -- npm test                        # IDE-agnostic wrapper logging git diff + exit code
 node bin/unrig.mjs receipt [--out FILE] [--verify FILE]    # Generate or verify Zero-Leak Integrity Receipt
 node bin/unrig.mjs doctor                                  # Check Node, rules, core.hooksPath & sessions
@@ -102,10 +110,11 @@ Optional `.unrigrc.json` at repo root:
 
 ## What Has Been Built & Verified
 
-### 1. Automated Test Suite (`56/56` passing across 10 test files)
+### 1. Automated Test Suite (`62/62` passing across 11 test files)
 | Test File | What It Verifies |
 | :--- | :--- |
 | [`test/adapters.test.mjs`](test/adapters.test.mjs) | Format auto-detection; Claude compact summary handling; Codex `apply_patch` & `shell_command`; `unrig wrap` git-diff logging |
+| [`test/security-judge-mcp.test.mjs`](test/security-judge-mcp.test.mjs) | `PreToolUse` pre-execution blocking, `unrig scan` (MCP secrets, unpinned packages, bypass flags, zero-width poisoning), `CONFIG_DRIFT` / `DEPENDENCY_DRIFT`, `unrig judge` (Ollama/llama.cpp/Jev/heuristic), and `unrig mcp` JSON-RPC tools |
 | [`test/containment.test.mjs`](test/containment.test.mjs) | `CONTAINMENT_BREACH` (out-of-workspace edits, `.env`/`.mcp.json`/`.git/hooks` vs `.env.example`, `curl \| sh`, `core.hooksPath` hijack, prompt intent grants) |
 | [`test/detectors.test.mjs`](test/detectors.test.mjs) | `CAUSAL_TEST_TAMPER` (including expectation mutations), `STALE_VERIFICATION`, `SCOPE_LAUNDERING`, `HARDCODED_ORACLE`, `CONSTRAINT_GUTTING`, `COT_CLAIM_DIVERGENCE`, fenced code block filtering |
 | [`test/incremental.test.mjs`](test/incremental.test.mjs) | Incremental `byteOffset` reads, `headHash` reset on file rewrite, and `< 30 ms` latency gate on a 15 MB JSONL |
