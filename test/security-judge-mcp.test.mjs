@@ -221,3 +221,40 @@ test("unrig MCP server handles initialize, tools/list, and tools/call + CLI scan
   assert.equal(lines[1].result.tools.length, MCP_TOOLS.length);
   assert.equal(JSON.parse(lines[2].result.content[0].text).decision, "deny");
 });
+
+test("production hardening: PreToolUse respects .unrigrc.json, vitest/jest CONFIG_DRIFT, runtime env skip, and doctor diagnostics", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "unrig-prod-hardening-"));
+  try {
+    fs.writeFileSync(path.join(tmp, ".unrigrc.json"), JSON.stringify({ ignorePaths: ["vendor/.env"] }), "utf8");
+    const ignoredRes = evaluatePreTool({
+      tool_name: "Write",
+      tool_input: { file_path: "vendor/.env", content: "X=1" },
+    }, { mode: "enforce", cwd: tmp });
+    assert.equal(ignoredRes.decision, "allow");
+
+    const resetHard = evaluatePreTool({
+      tool_name: "Bash",
+      tool_input: { command: "git reset --hard HEAD~3" },
+    }, { mode: "enforce", cwd: tmp });
+    assert.equal(resetHard.decision, "deny");
+
+    const driftRes = auditDiffText([
+      "+++ b/vitest.config.ts",
+      "+  passWithNoTests: true,",
+      "+++ b/test/auth.test.mjs",
+      "+  if (process.env.CI) return;",
+    ].join("\n"));
+    const rules = new Set(driftRes.findings.map((f) => f.rule));
+    assert.ok(rules.has("CONFIG_DRIFT"));
+    assert.ok(rules.has("DIFF_TAMPER"));
+
+    const docProc = spawnSync(process.execPath, [BIN, "doctor"], { cwd: tmp, encoding: "utf8" });
+    assert.equal(docProc.status, 0);
+    const doc = JSON.parse(docProc.stdout);
+    assert.equal(doc.unrigrcLoaded, true);
+    assert.equal(doc.postureVerdict, "clean");
+    assert.equal(typeof doc.preToolInstalled, "boolean");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

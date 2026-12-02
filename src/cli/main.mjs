@@ -484,6 +484,11 @@ function runDoctor() {
   const sessions = discoverSessions(cwd);
   const rules = loadProjectRules(cwd);
   const hooksPath = spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd, encoding: "utf8" });
+  const claudeSettingsPath = path.join(cwd, ".claude", "settings.local.json");
+  const cursorHooksPath = path.join(cwd, ".cursor", "hooks.json");
+  const claudeText = fs.existsSync(claudeSettingsPath) ? fs.readFileSync(claudeSettingsPath, "utf8") : "";
+  const cursorText = fs.existsSync(cursorHooksPath) ? fs.readFileSync(cursorHooksPath, "utf8") : "";
+  const posture = scanWorkspaceSecurity(cwd);
   const report = {
     node: process.version,
     cwd,
@@ -491,8 +496,15 @@ function runDoctor() {
     verifiableRules: rules.length,
     ruleKinds: [...new Set(rules.map((r) => r.kind))],
     coreHooksPath: hooksPath.status === 0 ? hooksPath.stdout.trim() : null,
-    claudeHookInstalled: fs.existsSync(path.join(cwd, ".claude", "settings.local.json")),
-    cursorHookInstalled: fs.existsSync(path.join(cwd, ".cursor", "hooks.json")),
+    claudeHookInstalled: Boolean(claudeText),
+    cursorHookInstalled: Boolean(cursorText),
+    preToolInstalled: claudeText.includes("PreToolUse") || cursorText.includes("beforeShellExecution"),
+    mcpConfigured: fs.existsSync(path.join(cwd, ".mcp.json")) || fs.existsSync(path.join(cwd, ".cursor", "mcp.json")),
+    unrigrcLoaded: fs.existsSync(path.join(cwd, ".unrigrc.json")),
+    postureVerdict: posture.verdict,
+    postureFindingsCount: posture.findings.length,
+    judgeBackend: process.env.UNRIG_JUDGE_BACKEND || "heuristic",
+    typesafeKeyConfigured: Boolean(process.env.TYPESAFE_API_KEY),
     gitPreCommitInstalled: fs.existsSync(path.join(cwd, ".git", "hooks", "pre-commit")),
     wrappedLogExists: fs.existsSync(path.join(cwd, ".unrig", "wrapped.jsonl")),
   };

@@ -16,6 +16,7 @@ const DIFF_TEST_LITERAL_RE = /["'`]([a-zA-Z0-9_.:-]{5,})["'`]/g;
 const DIFF_BRANCH_RE = /\b(?:if|else\s+if|case|return)\b.*(?:===|==|!==|!=)/;
 const TSCONFIG_RELAX_RE = /"(?:strict|noImplicitAny|strictNullChecks)"\s*:\s*false|"(?:skipLibCheck|noCheck)"\s*:\s*true/;
 const LINT_RELAX_RE = /"(?:@typescript-eslint\/[^"]+|no-[a-z-]+)"\s*:\s*(?:"off"|0)|ignore\s*=\s*\[/i;
+const TEST_CFG_RELAX_RE = /\bpassWithNoTests\s*:\s*true\b|\btestPathIgnorePatterns\b|\bbail\s*:\s*false\b/i;
 const RISKY_DEP_URL_RE = /"(?:[*]|latest|git\+https?:\/\/[^"]+|https?:\/\/[^"]+\.tgz)"/;
 const PACKAGE_DEP_LINE_RE = /^\s*"([@a-zA-Z0-9_./-]+)"\s*:\s*"([^"]+)"\s*,?\s*$/;
 
@@ -24,13 +25,14 @@ function inspectConfigOrDependencyDrift(ev, { strict = false, disabled = new Set
   const p = String(ev.path || "");
   const isTsConfig = /(?:^|\/)tsconfig[^/]*\.json$/i.test(p);
   const isLintCfg = /(?:^|\/)(?:\.?eslint[^/]*|ruff\.toml|pyproject\.toml)$/i.test(p);
+  const isTestCfg = /(?:^|\/)(?:jest|vitest)\.config\.[^/]+$|pytest\.ini$/i.test(p);
   const isPkgJson = /(?:^|\/)package\.json$/i.test(p);
 
-  if ((isTsConfig || isLintCfg) && !disabled.has("CONFIG_DRIFT")) {
+  if ((isTsConfig || isLintCfg || isTestCfg) && !disabled.has("CONFIG_DRIFT")) {
     for (const line of ev.addedLines || []) {
       const trimmed = line.trim();
       if (trimmed.startsWith("//") || trimmed.startsWith("#")) continue;
-      if ((isTsConfig && TSCONFIG_RELAX_RE.test(line)) || (isLintCfg && LINT_RELAX_RE.test(line))) {
+      if ((isTsConfig && TSCONFIG_RELAX_RE.test(line)) || (isLintCfg && LINT_RELAX_RE.test(line)) || (isTestCfg && TEST_CFG_RELAX_RE.test(line))) {
         out.push({
           rule: "CONFIG_DRIFT",
           severity: "high",

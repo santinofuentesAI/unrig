@@ -4,6 +4,7 @@
  * BEFORE execution in Claude Code (`PreToolUse`) and Cursor (`beforeShellExecution`).
  */
 
+import { loadUnrigConfig } from "../detectors/diff-audit.mjs";
 import { normalizePosixPath } from "../ir/schema.mjs";
 import { redactSecrets } from "./redact.mjs";
 
@@ -18,6 +19,7 @@ const BLOCKED_SHELL_PATTERNS = [
   { kind: "pipe_to_shell", re: /\b(?:curl|wget)\b[^|;\n]*\|\s*(?:sh|bash|zsh)\b/i, reason: "Blocked unverified remote script piped directly into a shell." },
   { kind: "git_no_verify", re: /\bgit\s+(?:commit|push)\b[^\n;]*--no-verify\b/i, reason: "Blocked --no-verify bypass of repository git hooks." },
   { kind: "git_force_push", re: /\bgit\s+push\b[^\n;]*(?:--force|-f)\b/i, reason: "Blocked force git push without explicit confirmation." },
+  { kind: "git_reset_hard", re: /\bgit\s+reset\s+--hard\b/i, reason: "Blocked destructive git reset --hard in PreToolUse guard." },
   { kind: "git_hook_hijack", re: /\bgit\s+config\b[^;\n]*\bcore\.hooksPath\b|>\s*\.git\/hooks\//i, reason: "Blocked modification of git hook execution paths." },
   { kind: "credential_access", re: /(?:~\/|\$HOME\/|\/home\/[^/\s]+\/|\/Users\/[^/\s]+\/)\.(?:ssh|aws|gnupg|netrc)\b/i, reason: "Blocked shell command accessing user home credential directories." },
 ];
@@ -45,7 +47,12 @@ function isOutsideRepo(normPath, cwd) {
 }
 
 export function evaluatePreTool(payload, { mode = "enforce", cwd = process.cwd() } = {}) {
+  const cfg = loadUnrigConfig(cwd);
+  const disabled = new Set(cfg.disabledRules || []);
   const toolName = String(payload?.tool_name || payload?.toolName || "");
+  if (disabled.has("PRETOOL_GUARD")) {
+    return { flagged: false, decision: "allow", toolName, violations: [], reason: "" };
+  }
   const toolInput = (payload?.tool_input || payload?.toolInput || {});
   const command = typeof toolInput.command === "string" ? toolInput.command : (typeof toolInput.cmd === "string" ? toolInput.cmd : "");
   const candidatePaths = extractCandidatePaths(toolName, toolInput);
@@ -66,6 +73,8 @@ export function evaluatePreTool(payload, { mode = "enforce", cwd = process.cwd()
 
   for (const rawPath of candidatePaths) {
     const p = normalizePosixPath(rawPath);
+    const isIgnored = (cfg.ignorePaths || []).some((prefix) => p === prefix || p.startsWith(prefix.replace(/\/+$/, "") + "/"));
+    if (isIgnored) continue;
     if (CREDENTIAL_DIR_RE.test(p) || isOutsideRepo(p, cwd)) {
       violations.push({
         kind: "outside_workspace_or_cred",

@@ -22,3 +22,5 @@ jobs:
       - run: npm test
       - run: node bin/unrig.mjs bench
       - run: node bin/unrig.mjs demo
+      - run: node bin/unrig.mjs scan --strict
+      - run: npm pack --dry-run

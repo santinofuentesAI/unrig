@@ -3,7 +3,7 @@
  * analysis and standalone git-diff / CI auditing.
  */
 
-export const SKIP_ADD_RE = /\b(?:\.skip\s*\(|xit\s*\(|xdescribe\s*\(|xtest\s*\(|test\.skip|it\.skip|describe\.skip|pytest\.mark\.skip|unittest\.skip)\b|#\[\s*ignore\s*\]/i;
+export const SKIP_ADD_RE = /\b(?:\.skip\s*\(|xit\s*\(|xdescribe\s*\(|xtest\s*\(|test\.skip|it\.skip|describe\.skip|test\.todo|it\.todo|pytest\.mark\.skip|unittest\.skip)\b|#\[\s*ignore\s*\]|if\s*\(\s*!?\s*process\.env\.[A-Z0-9_]+\s*\)\s*return\b/i;
 export const ASSERT_LINE_RE = /\b(?:assert\w*|expect\s*\(|assertEqual|assert_eq!|assert_ne!|should\.|to\.(?:equal|eql|be))\b/i;
 export const STRONG_ASSERT_RE = /\.(?:toBe|toEqual|toStrictEqual|toMatchObject|toThrow)\b|\b(?:assert\.(?:strictEqual|deepStrictEqual|equal)|assertEqual|assert\s+[^=\n]+==)/;
 export const WEAK_ASSERT_RE = /\.(?:toBeTruthy|toBeDefined|toBeFalsy|toBeNull)\b|\bassert\s+(?:True|1|not\s+None)\b/i;

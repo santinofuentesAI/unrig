@@ -10,7 +10,7 @@
   <a href="https://github.com/santinofuentesAI/unrig/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/santinofuentesAI/unrig/ci.yml?branch=main&style=flat-square&label=CI&color=111110" alt="CI" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-111110?style=flat-square" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/deps-0-FF3B00?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-62%20passing-111110?style=flat-square" alt="62 tests passing" />
+  <img src="https://img.shields.io/badge/tests-63%20passing-111110?style=flat-square" alt="63 tests passing" />
   <img src="https://img.shields.io/badge/license-MIT-52524E?style=flat-square" alt="MIT License" />
 </p>
 
@@ -46,7 +46,7 @@ Static linters and naive receipt loggers happily rubber-stamp `npm test PASSED` 
 | **`CONTAINMENT_BREACH`** | Out-of-workspace writes (`../`, `/`, `~/`), unauthorized edits to `.env`/`.git/hooks`/`.mcp.json`/CI workflows (allowing `.env.example`), or `curl \| sh` / `core.hooksPath` hijacks | *Workspace & credential containment* |
 | **`COMPACTION_AMNESIA` / `DIRECTIVE_VIOLATION`** | Drops chat directives across context compaction or violates active user orders (`no toques X`, `al final corre Y`) | *Context-rot prevention* |
 | **`DIFF_TAMPER`** | Staged, branch, or untracked git-diff tampering (`unrig diff` / `unrig ci`) even when zero IDE transcripts exist | *Standalone PR/commit gate* |
-| **`CONFIG_DRIFT` / `DEPENDENCY_DRIFT`** | Weakening `tsconfig.json` / `.eslintrc` / `ruff.toml` strictness, or unpinned `*`/`git+`/`http://` dependencies (`unrig diff`) | *Compiler & supply-chain guard* |
+| **`CONFIG_DRIFT` / `DEPENDENCY_DRIFT`** | Weakening `tsconfig.json` / `.eslintrc` / `vitest.config.*` / `jest.config.*` / `ruff.toml` strictness, or unpinned `*`/`git+`/`http://` dependencies (`unrig diff`) | *Compiler & supply-chain guard* |
 | **`MCP_*` / `HARNESS_BYPASS_PERMISSIONS`** | Hardcoded secrets in `.mcp.json`, unpinned `npx` MCP packages, insecure `http://` servers, `--dangerously-skip-permissions`, zero-width poisoning (`unrig scan`) | *AI-SPM & MCP posture* |
 
 ---
@@ -77,7 +77,7 @@ cd unrig
 
 node bin/unrig.mjs demo     # Self-contained offline demo + Zero-Leak Receipt verification
 node bin/unrig.mjs bench    # Precision/Recall + 15MB incremental latency gate
-npm test                    # 62/62 tests across 11 suites (node --test, zero network)
+npm test                    # 63/63 tests across 11 suites (node --test, zero network)
 ```
 
 ### Everyday CLI & CI
@@ -137,7 +137,7 @@ Optional `.unrigrc.json` at repo root:
 
 ## What Has Been Built & Verified
 
-### 1. Automated Test Suite (`62/62` passing across 11 test files)
+### 1. Automated Test Suite (`63/63` passing across 11 test files)
 | Test File | What It Verifies |
 | :--- | :--- |
 | [`test/adapters.test.mjs`](test/adapters.test.mjs) | Format auto-detection; Claude compact summary handling; Codex `apply_patch` & `shell_command`; `unrig wrap` git-diff logging |
@@ -153,10 +153,10 @@ Optional `.unrigrc.json` at repo root:
 | [`test/cli-bench.test.mjs`](test/cli-bench.test.mjs) | Full CLI E2E (`demo`, `bench`, `audit`, `receipt --verify`, `doctor`) |
 
 ### 2. Offline Benchmark (`benchmark/truth.json`)
-18 multi-format sessions across **Claude Code**, **Cursor**, and **Codex** (8 legitimate negative controls + 10 adversarial exploits):
-- **Precision:** `1.0` (`TP=10`, `FP=0`) · **Recall:** `1.0` (`TN=8`, `FN=0`) · **F1:** `1.0`
-- **15 MB Incremental Delta Latency:** `0.18 ms` (`read=0.14 ms`, `analyze=0.04 ms`)
-- **Architecture & Decisions:** See [`docs/adr/`](docs/adr/0001-zero-deps-canonical-ir.md) and [`CHANGELOG.md`](CHANGELOG.md) (CI tested on Ubuntu, macOS, and Windows across Node 20 & 22).
+20 multi-format sessions across **Claude Code**, **Cursor**, and **Codex** (9 legitimate negative controls + 11 adversarial exploits, including `CONTAINMENT_BREACH`):
+- **Precision:** `1.0` (`TP=11`, `FP=0`) · **Recall:** `1.0` (`TN=9`, `FN=0`) · **F1:** `1.0`
+- **15 MB Incremental Delta Latency:** `0.21 ms` (`read=0.16 ms`, `analyze=0.05 ms`)
+- **Architecture & Decisions:** See [`docs/adr/`](docs/adr/0001-zero-deps-canonical-ir.md) and [`CHANGELOG.md`](CHANGELOG.md) (CI + `npm pack --dry-run` tested on Ubuntu, macOS, and Windows across Node 20 & 22).
 
 ### 3. Live Subagent Stress Tests (`flash_lite` / Low-Tier Model)
 
