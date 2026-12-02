@@ -21,7 +21,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test",
+    "test": "node scripts/test.mjs",
     "demo": "node bin/unrig.mjs demo",
     "bench": "node bin/unrig.mjs bench"
   },
